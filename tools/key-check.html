@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shortcut key check</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff; --panel: #f3f4f6; --text: #1b1c1e; --muted: #5b5f66; --line: #c6c9ce; --accent: #0b57a4;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #16181b; --panel: #22252a; --text: #ececee; --muted: #a9adb5; --line: #474c54; --accent: #8fbcf2; }
+    }
+    * { box-sizing: border-box; }
+    body { max-width: 76rem; margin: 0 auto; padding: 1rem; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    h1 { margin: 0 0 .5rem; font-size: 1.5rem; }
+    h2 { margin: 1.75rem 0 .5rem; font-size: 1.15rem; }
+    p { margin: .5rem 0; }
+    .muted { color: var(--muted); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button, input, textarea { color: inherit; font: inherit; }
+    button { padding: .35rem .9rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--panel); }
+    textarea, .rich, .note { width: 100%; padding: .4rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--bg); }
+
+    /* Sticky, so the mode and the last result stay visible while typing in the sample text. */
+    .bar { position: sticky; top: 0; z-index: 2; margin-top: 1rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--panel); }
+    .bar label { font-weight: 600; }
+    .bar p { margin: .2rem 0 0; }
+    #lastPress { min-height: 3em; }
+
+    .editors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; margin-bottom: .75rem; }
+    .editors h3 { margin: 0 0 .25rem; font-size: 1rem; }
+    .rich, #plain { display: block; height: 6.5rem; overflow: auto; resize: none; }
+
+    /* Fixed column widths and two-line rows: filling in a result never moves anything. */
+    .scroll { overflow: auto; border: 1px solid var(--line); border-radius: .35rem; }
+    .log { height: 16rem; }
+    table { border-collapse: collapse; table-layout: fixed; font-size: .85rem; }
+    #checklistTable { width: 86em; }
+    #logTable { width: 60em; }
+    th, td { padding: .3rem .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    thead th { background: var(--panel); }
+    tbody th label { display: block; font-weight: 400; }
+    #checklist td { height: 3.6em; white-space: pre-line; }
+    .group { border-left: 1px solid var(--line); }
+    .combo { width: 13em; } .short { width: 5.5em; } .editor { width: 14em; }
+    #results { height: 14rem; font: .8rem/1.4 ui-monospace, Consolas, monospace; white-space: pre; }
+    #copyStatus { margin-left: .5rem; }
+  </style>
+</head>
+<body>
+  <h1>Shortcut key check</h1>
+  <p>This page shows which key combinations reach a web page, and which ones the browser or Windows keeps.</p>
+  <ol>
+    <li>Open this page in the browser you want to test.</li>
+    <li>Click once on an empty part of the page, then press each combination in the checklist.</li>
+    <li>Click in the middle of the second line of the <strong>rich text box</strong> and press them all again. Do the same in the <strong>plain text box</strong>.</li>
+    <li>Switch on <strong>Take over</strong> and repeat steps 2 and 3.</li>
+    <li>Press <strong>Copy results</strong> and paste them into the chat. Then do the same in the other browser.</li>
+  </ol>
+  <p>Some combinations may never show up, because the browser or Windows keeps them for itself. That is a result too: leave the row at "not seen". If you saw something happen (a menu opened, the screen turned, the keyboard language changed), write it in Notes. Outside the text boxes, arrow combinations may scroll this page; that is recorded as "page scrolled".</p>
+
+  <section class="bar" aria-label="Mode and last result">
+    <!-- autocomplete="off" stops Firefox restoring an old state after a reload. -->
+    <label><input type="checkbox" id="takeOver" autocomplete="off"> Take over</label>
+    <span class="muted">(off = Observe)</span>
+    <p class="muted">Observe: the page only watches. Take over: the page tries to claim the listed combinations for itself.</p>
+    <p id="lastPress" role="status">No combination seen yet.</p>
+  </section>
+
+  <h2>Sample text</h2>
+  <div class="editors">
+    <div>
+      <h3 id="richLabel">Rich text box (contenteditable)</h3>
+      <div id="rich" class="rich" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="richLabel" spellcheck="false"></div>
+    </div>
+    <div>
+      <h3 id="plainLabel">Plain text box (textarea)</h3>
+      <textarea id="plain" aria-labelledby="plainLabel" spellcheck="false" autocomplete="off"></textarea>
+    </div>
+  </div>
+  <button type="button" id="resetText">Reset text</button>
+
+  <h2 id="checklistLabel">Checklist</h2>
+  <p class="muted">Any other combination with Ctrl, Alt, Shift or Win is added at the bottom when you press it (not while the cursor is in Notes or Results). Added rows are only observed until you tick "take over too". Each row keeps the strongest result seen; reloading the page clears everything.</p>
+  <div class="scroll" tabindex="0" role="region" aria-labelledby="checklistLabel">
+    <table id="checklistTable">
+      <colgroup><col class="combo"></colgroup>
+      <colgroup><col class="short" span="3"><col class="editor"></colgroup>
+      <colgroup><col class="short" span="3"><col class="editor"></colgroup>
+      <colgroup><col></colgroup>
+      <thead>
+        <tr>
+          <th scope="col" rowspan="2">Combination</th>
+          <th scope="colgroup" colspan="4" class="group">Observe</th>
+          <th scope="colgroup" colspan="4" class="group">Take over</th>
+          <th scope="col" rowspan="2" class="group">Notes</th>
+        </tr>
+        <tr>
+          <th scope="col" class="group">Reached the page</th><th scope="col">Keyup arrived</th><th scope="col">Browser reacted</th><th scope="col">Editor reacted</th>
+          <th scope="col" class="group">Reached the page</th><th scope="col">Keyup arrived</th><th scope="col">Browser reacted</th><th scope="col">Editor reacted</th>
+        </tr>
+      </thead>
+      <tbody id="checklist"></tbody>
+    </table>
+  </div>
+
+  <h2 id="resultsLabel">Results to paste back</h2>
+  <p>
+    <button type="button" id="copyResults">Copy results</button>
+    <span id="copyStatus" role="status"></span>
+  </p>
+  <textarea id="results" readonly aria-labelledby="resultsLabel" spellcheck="false" autocomplete="off"></textarea>
+
+  <h2 id="logLabel">Last 30 key events (newest first)</h2>
+  <div class="scroll log" tabindex="0" role="region" aria-labelledby="logLabel">
+    <table id="logTable">
+      <thead>
+        <tr>
+          <th scope="col">Event</th><th scope="col">code</th><th scope="col">key</th><th scope="col">Modifiers</th>
+          <th scope="col">repeat</th><th scope="col">isTrusted</th><th scope="col">defaultPrevented</th><th scope="col">Focus</th>
+        </tr>
+      </thead>
+      <tbody id="log"></tbody>
+    </table>
+  </div>
+
+  <script>
+    'use strict';
+
+    // Edit this list to change what is tested. `code` is the physical key
+    // (KeyboardEvent.code). The match is exact: a modifier left out here
+    // (ctrl, alt, shift, meta) must NOT be held down.
+    const CANDIDATES = [
+      { alt: true, shift: true, code: 'ArrowUp' },
+      { alt: true, shift: true, code: 'ArrowDown' },
+      { alt: true, code: 'ArrowUp' },
+      { alt: true, code: 'ArrowDown' },
+      { ctrl: true, alt: true, code: 'ArrowUp' },
+      { ctrl: true, alt: true, code: 'ArrowDown' },
+      { ctrl: true, shift: true, code: 'ArrowUp' },
+      { ctrl: true, shift: true, code: 'ArrowDown' },
+      { shift: true, code: 'ArrowUp' },
+      { shift: true, code: 'ArrowDown' },
+      { alt: true, shift: true, code: 'Digit1' },
+      { alt: true, shift: true, code: 'Digit2' },
+    ];
+    const SAMPLE_LINES = ['First line of sample text.', 'Second line, click in the middle.', 'Third line of sample text.'];
+    const LOG_SIZE = 30;
+    const FOCUS_LOSS_MS = 500;
+    const SCROLL_MS = 500; // keyboard scrolling is animated, so its first scroll event can lag the keydown
+    const EDITOR_REACTION_MS = 150;
+    const MODES = { observe: 'Observe', takeOver: 'Take over' };
+    // Weakest to strongest. A later, weaker result never replaces a stronger one.
+    const REACTIONS = ['not seen', 'none', 'selection changed', 'text changed'];
+
+    const $ = (id) => document.getElementById(id);
+    const takeOver = $('takeOver');
+    const rich = $('rich');
+    const plain = $('plain');
+    const results = $('results');
+    const checklist = $('checklist');
+    const log = $('log');
+
+    const rows = new Map(); // combo id -> row
+    const heldKeys = new Map(); // code -> the press that started it, or null if it has no row
+    let lastPress = null; // the press that a blur or an editor event is credited to
+
+    // ---- Identifying combinations and focus ----
+
+    function comboOf(event) {
+      return { ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey, code: event.code };
+    }
+
+    function modifierNames(combo) {
+      return [combo.ctrl && 'Ctrl', combo.alt && 'Alt', combo.shift && 'Shift', combo.meta && 'Win'].filter(Boolean);
+    }
+
+    function comboId(combo) {
+      return [...modifierNames(combo), combo.code].join('+');
+    }
+
+    function isModifierKey(event) {
+      return /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(event.code);
+    }
+
+    function focusPlace() {
+      const element = document.activeElement;
+      if (element === rich) return 'contenteditable';
+      if (element === plain) return 'textarea';
+      if (element === results) return 'results';
+      return element?.matches('.note') ? 'notes' : 'page';
+    }
+
+    // ---- Checklist rows ----
+
+    function newResult() {
+      return { reached: 'not seen', keyup: 'not seen', lostFocus: 'not seen', scrolled: 'not seen', contenteditable: 'not seen', textarea: 'not seen' };
+    }
+
+    // One cell for everything the browser itself did with a combination: scrolling
+    // the page (the default for arrow keys outside an editor) and taking focus away.
+    function browserReaction(result) {
+      if (result.lostFocus === 'not seen' && result.scrolled === 'not seen') return 'not seen';
+      const seen = [result.scrolled === 'yes' && 'page scrolled', result.lostFocus === 'yes' && 'lost focus'].filter(Boolean);
+      return seen.join(', ') || 'no';
+    }
+
+    function addRow(combo, isCandidate) {
+      const tr = checklist.insertRow();
+      const row = {
+        id: comboId(combo),
+        added: !isCandidate,
+        claim: isCandidate, // may Take over mode claim it?
+        results: { observe: newResult(), takeOver: newResult() },
+        cells: {},
+        note: document.createElement('input'),
+      };
+
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      heading.append(row.id);
+      if (row.added) heading.append(createClaimToggle(row));
+      tr.append(heading);
+
+      for (const mode of Object.keys(MODES)) {
+        row.cells[mode] = [0, 1, 2, 3].map(() => tr.insertCell());
+        row.cells[mode][0].className = 'group';
+      }
+
+      row.note.className = 'note';
+      row.note.autocomplete = 'off';
+      row.note.setAttribute('aria-label', `Notes for ${row.id}`);
+      row.note.addEventListener('input', updateResults);
+      const noteCell = tr.insertCell();
+      noteCell.className = 'group';
+      noteCell.append(row.note);
+
+      rows.set(row.id, row);
+      renderRow(row);
+      return row;
+    }
+
+    // Added rows can be everyday keys such as Ctrl+V, so Take over mode must not
+    // block them unless the owner asks for it.
+    function createClaimToggle(row) {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.autocomplete = 'off';
+      box.addEventListener('change', () => {
+        row.claim = box.checked;
+        updateResults();
+      });
+      label.append(box, ' take over too');
+      return label;
+    }
+
+    function renderRow(row) {
+      for (const mode of Object.keys(MODES)) {
+        const result = row.results[mode];
+        const editor = `rich: ${result.contenteditable}\nplain: ${result.textarea}`;
+        [result.reached, result.keyup, browserReaction(result), editor].forEach((text, index) => {
+          const cell = row.cells[mode][index];
+          cell.textContent = text;
+          cell.classList.toggle('muted', result.reached === 'not seen');
+        });
+      }
+      updateResults();
+    }
+
+    // The checklist row for a keydown, adding one for a new combination. Returns null
+    // when the event does not belong in the checklist.
+    function rowForKeydown(event, place) {
+      // The results box is left alone so that Ctrl+C by hand works: adding a row
+      // there would rewrite the text and drop the selection.
+      if (!event.isTrusted || !event.code || event.isComposing || isModifierKey(event) || place === 'results') return null;
+      const combo = comboOf(event);
+      const existing = rows.get(comboId(combo));
+      if (existing) return existing;
+
+      const modifiers = modifierNames(combo);
+      const typesCapital = place !== 'page' && modifiers.join() === 'Shift' && event.key.length === 1;
+      if (event.repeat || modifiers.length === 0 || place === 'notes' || typesCapital) return null;
+      return addRow(combo, false);
+    }
+
+    // ---- Key events ----
+
+    function claimEvent(event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+
+    function onKeydown(event) {
+      const place = focusPlace();
+      const row = rowForKeydown(event, place);
+      const claimed = Boolean(row && row.claim && takeOver.checked);
+      if (claimed) claimEvent(event); // repeats too, or holding the key would still move the cursor
+      addLogEntry(event, place);
+      if (event.repeat || !event.isTrusted || isModifierKey(event)) return;
+
+      // Results are filed by what the page really did, so an unclaimed row counts
+      // as Observe even while Take over is switched on.
+      const mode = claimed ? 'takeOver' : 'observe';
+      lastPress = row && { row, mode, claimed, place, result: row.results[mode], time: performance.now(), selection: selectionState(place) };
+      heldKeys.set(event.code, lastPress);
+      if (!row) return;
+
+      const { result } = lastPress;
+      result.reached = 'yes';
+      if (result.keyup !== 'yes') result.keyup = 'no';
+      if (result.lostFocus !== 'yes') result.lostFocus = 'no';
+      if (result.scrolled !== 'yes') result.scrolled = 'no';
+      recordReaction(lastPress, 'none');
+      renderRow(row);
+      $('lastPress').textContent = `Last combination: ${row.id} reached the page (${MODES[mode]}, focus: ${place}).`;
+    }
+
+    function onKeyup(event) {
+      if (event.isTrusted) {
+        // Look up by key only: the modifiers are often released first.
+        const press = heldKeys.get(event.code);
+        if (press) {
+          if (press.claimed) claimEvent(event);
+          press.result.keyup = 'yes';
+          renderRow(press.row);
+        } else if (!heldKeys.has(event.code)) {
+          // A keyup without a keydown means something else swallowed the keydown.
+          const row = rows.get(comboId(comboOf(event)));
+          if (row) {
+            row.results[row.claim && takeOver.checked ? 'takeOver' : 'observe'].keyup = 'yes';
+            renderRow(row);
+          }
+        }
+        heldKeys.delete(event.code);
+      }
+      addLogEntry(event, focusPlace());
+    }
+
+    function onFocusLost() {
+      if (!lastPress || performance.now() - lastPress.time > FOCUS_LOSS_MS) return;
+      lastPress.result.lostFocus = 'yes';
+      renderRow(lastPress.row);
+    }
+
+    // Only the page itself: scrolling inside the sample text boxes does not bubble here.
+    function onPageScrolled() {
+      if (!lastPress || lastPress.scrollNoted || performance.now() - lastPress.time > SCROLL_MS) return;
+      lastPress.scrollNoted = true; // one press fires many scroll events
+      lastPress.result.scrolled = 'yes';
+      renderRow(lastPress.row);
+      $('lastPress').textContent += ' The page scrolled.';
+    }
+
+    function addLogEntry(event, place) {
+      const tr = log.insertRow(0);
+      const key = event.key === ' ' ? 'Space' : event.key;
+      const modifiers = modifierNames(comboOf(event)).join('+');
+      const values = [event.type, event.code || '-', key ?? '-', modifiers || '-', event.repeat, event.isTrusted, event.defaultPrevented, place];
+      for (const value of values) tr.insertCell().textContent = String(value);
+      while (log.rows.length > LOG_SIZE) log.deleteRow(-1);
+    }
+
+    // ---- Editor reactions ----
+
+    function selectionState(place) {
+      if (place === 'textarea') return [plain.selectionStart, plain.selectionEnd];
+      const selection = document.getSelection();
+      return selection ? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset] : [];
+    }
+
+    function recordReaction(press, reaction) {
+      const { result, place } = press;
+      if (place !== 'contenteditable' && place !== 'textarea') return;
+      if (REACTIONS.indexOf(reaction) > REACTIONS.indexOf(result[place])) result[place] = reaction;
+    }
+
+    function onEditorEvent(event) {
+      if (!lastPress || performance.now() - lastPress.time > EDITOR_REACTION_MS) return;
+      const textChanged = event.type !== 'selectionchange';
+      // Rewriting the results box can fire selectionchange as well, so check that
+      // the cursor or selection in the editor itself really moved.
+      const now = selectionState(lastPress.place);
+      if (!textChanged && now.every((value, index) => value === lastPress.selection[index])) return;
+      recordReaction(lastPress, textChanged ? 'text changed' : 'selection changed');
+      renderRow(lastPress.row);
+    }
+
+    function resetText() {
+      rich.replaceChildren(...SAMPLE_LINES.map((line) => {
+        const paragraph = document.createElement('div');
+        paragraph.textContent = line;
+        return paragraph;
+      }));
+      plain.value = SAMPLE_LINES.join('\n');
+    }
+
+    // ---- Results ----
+
+    function rowToMarkdown(row) {
+      const origin = row.added ? (row.claim ? ' (added)' : ' (added, take over not enabled)') : '';
+      const cells = [row.id + origin];
+      for (const mode of Object.keys(MODES)) {
+        const result = row.results[mode];
+        cells.push(result.reached, result.keyup, browserReaction(result), `contenteditable: ${result.contenteditable}; textarea: ${result.textarea}`);
+      }
+      cells.push(row.note.value.replace(/[\\|]/g, '\\$&')); // a bare | would split the table cell
+      return `| ${cells.join(' | ')} |`;
+    }
+
+    function updateResults() {
+      const columns = ['Combination'];
+      for (const name of Object.values(MODES)) {
+        columns.push(`${name}: reached page`, `${name}: keyup`, `${name}: browser reacted`, `${name}: editor reacted`);
+      }
+      columns.push('Notes');
+      const text = [
+        `Browser: ${navigator.userAgent}`,
+        `Current mode: ${takeOver.checked ? 'Take over (listed combinations are claimed)' : 'Observe (the page only watches)'}`,
+        '',
+        `| ${columns.join(' | ')} |`,
+        `|${' --- |'.repeat(columns.length)}`,
+        ...[...rows.values()].map(rowToMarkdown),
+      ].join('\n');
+      // Only write real changes: writing drops any selection the owner made here.
+      if (results.value !== text) results.value = text;
+    }
+
+    let copyStatusTimer = 0;
+
+    async function copyResults() {
+      let copied = false;
+      try {
+        // Missing, or refused, in some browsers when the page is a local file.
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(results.value);
+          copied = true;
+        }
+      } catch {
+        copied = false;
+      }
+      if (!copied) copied = copyWithSelection();
+
+      clearTimeout(copyStatusTimer);
+      const status = $('copyStatus');
+      status.textContent = copied ? 'Copied.' : 'Could not copy. The text below is selected: press Ctrl+C.';
+      if (copied) copyStatusTimer = setTimeout(() => { status.textContent = ''; }, 3000);
+    }
+
+    function copyWithSelection() {
+      results.focus();
+      results.select();
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      }
+      // Leave the results box after a success, because combinations pressed there are
+      // not recorded. After a failure the text stays selected for copying by hand.
+      if (copied) $('copyResults').focus();
+      return copied;
+    }
+
+    // ---- Start ----
+
+    resetText();
+    for (const combo of CANDIDATES) addRow(combo, true);
+
+    // Capture phase on window is the earliest point at which a page can see a key.
+    window.addEventListener('keydown', onKeydown, true);
+    window.addEventListener('keyup', onKeyup, true);
+    // Not capture: otherwise every blur inside the page would count as well.
+    window.addEventListener('blur', onFocusLost);
+    document.addEventListener('visibilitychange', onFocusLost);
+    window.addEventListener('scroll', onPageScrolled, { passive: true });
+    for (const type of ['selectionchange', 'beforeinput', 'input']) document.addEventListener(type, onEditorEvent, true);
+    takeOver.addEventListener('change', updateResults);
+    $('resetText').addEventListener('click', resetText);
+    $('copyResults').addEventListener('click', copyResults);
+  </script>
+</body>
+</html>
