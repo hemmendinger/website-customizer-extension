@@ -7,65 +7,80 @@
   <style>
     :root {
       color-scheme: light dark;
-      --bg: #ffffff; --panel: #f3f4f6; --text: #1b1c1e; --muted: #5b5f66; --line: #c6c9ce; --accent: #0b57a4;
+      --bg: #ffffff; --panel: #f3f4f6; --text: #1b1c1e; --muted: #5b5f66; --line: #c6c9ce; --accent: #0b57a4; --warn: #a8201a;
     }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #16181b; --panel: #22252a; --text: #ececee; --muted: #a9adb5; --line: #474c54; --accent: #8fbcf2; }
+      :root { --bg: #16181b; --panel: #22252a; --text: #ececee; --muted: #a9adb5; --line: #474c54; --accent: #8fbcf2; --warn: #ffb4ab; }
     }
     * { box-sizing: border-box; }
-    body { max-width: 76rem; margin: 0 auto; padding: 1rem; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+    /* A scroll counts as a result, so text that changes on the page must never cause one. */
+    html { overflow-anchor: none; }
+    body { max-width: 84rem; margin: 0 auto; padding: 1rem; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
     h1 { margin: 0 0 .5rem; font-size: 1.5rem; }
     h2 { margin: 1.75rem 0 .5rem; font-size: 1.15rem; }
     p { margin: .5rem 0; }
+    p, ol { max-width: 62rem; } /* the page is as wide as the checklist; the prose stays readable */
     .muted { color: var(--muted); }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     button, input, textarea { color: inherit; font: inherit; }
     button { padding: .35rem .9rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--panel); }
     textarea, .rich, .note { width: 100%; padding: .4rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--bg); }
 
-    /* Sticky, so the mode and the last result stay visible while typing in the sample text. */
+    /* Sticky, so the mode and the last result stay visible while typing in the sample text.
+       Every line has a fixed height: a bar that grew and shrank would move the page. */
     .bar { position: sticky; top: 0; z-index: 2; margin-top: 1rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--panel); }
     .bar label { font-weight: 600; }
+    .bar .extra { margin-left: 1.5rem; }
+    .bar label:has(:disabled) { color: var(--muted); }
     .bar p { margin: .2rem 0 0; }
-    #lastPress { min-height: 3em; }
+    #focusState, #altAlone { height: 1.5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    #focusState.lost { color: var(--warn); font-weight: 600; }
+    #lastPress { height: 4.5em; overflow: auto; }
 
     .editors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1rem; margin-bottom: .75rem; }
     .editors h3 { margin: 0 0 .25rem; font-size: 1rem; }
     .rich, #plain { display: block; height: 6.5rem; overflow: auto; resize: none; }
 
-    /* Fixed column widths and two-line rows: filling in a result never moves anything. */
+    /* Fixed column widths and two-line rows: filling in a result rarely moves anything. */
     .scroll { overflow: auto; border: 1px solid var(--line); border-radius: .35rem; }
     .log { height: 16rem; }
     table { border-collapse: collapse; table-layout: fixed; font-size: .85rem; }
-    #checklistTable { width: 86em; }
+    #checklistTable { width: 96em; }
     #logTable { width: 60em; }
     th, td { padding: .3rem .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
     thead th { background: var(--panel); }
     tbody th label { display: block; font-weight: 400; }
     #checklist td { height: 3.6em; white-space: pre-line; }
     .group { border-left: 1px solid var(--line); }
-    .combo { width: 13em; } .short { width: 5.5em; } .editor { width: 14em; }
+    .combo { width: 14em; } .short { width: 5.5em; } .react { width: 9em; } .editor { width: 12em; }
     #results { height: 14rem; font: .8rem/1.4 ui-monospace, Consolas, monospace; white-space: pre; }
     #copyStatus { margin-left: .5rem; }
   </style>
 </head>
 <body>
   <h1>Shortcut key check</h1>
-  <p>This page shows which key combinations reach a web page, and which ones the browser or Windows keeps.</p>
+  <p>This page shows which key combinations reach a web page, and which ones the browser or the operating system keeps.</p>
   <ol>
     <li>Open this page in the browser you want to test.</li>
-    <li>Click once on an empty part of the page, then press each combination in the checklist.</li>
+    <li>Click once on an empty part of the page and tap <strong>Alt on its own</strong>. The bar below says what the page noticed. In Chrome on Windows the page should lose the keyboard: if it does not, stop and say so, because the focus results would then mean nothing. Firefox shows its menu bar instead, which the page cannot see: press Alt again to close it. Then click the page again.</li>
+    <li>Press each combination in the checklist. Let go of every key before you press the next one.</li>
     <li>Click in the middle of the second line of the <strong>rich text box</strong> and press them all again. Do the same in the <strong>plain text box</strong>.</li>
-    <li>Switch on <strong>Take over</strong> and repeat steps 2 and 3.</li>
+    <li>Switch on <strong>Take over</strong> and repeat steps 3 and 4.</li>
+    <li>Still in Take over, click an empty part of the page and press each combination with Alt three more times: letting go of Alt first, letting go of Alt last, and letting go of everything at once. Where the combination also has Shift or Ctrl, press that key before Alt. The bar says how each press went.</li>
+    <li>If a row says "focus lost", or you saw a menu open, also switch on <strong>Claim the release too</strong> and repeat step 6 for that row. Then tap Ctrl once and switch it off again.</li>
     <li>Press <strong>Copy results</strong> and paste them into the chat. Then do the same in the other browser.</li>
   </ol>
-  <p>Some combinations may never show up, because the browser or Windows keeps them for itself. That is a result too: leave the row at "not seen". If you saw something happen (a menu opened, the screen turned, the keyboard language changed), write it in Notes. Outside the text boxes, arrow combinations may scroll this page; that is recorded as "page scrolled".</p>
+  <p>Some combinations may never show up, because the browser or the operating system keeps them for itself. That is a result too: leave the row at "not seen". If you saw something happen (a menu opened, the screen turned, the keyboard language changed), write it in Notes. Outside the text boxes, arrow combinations may scroll this page; that is recorded as "page scrolled".</p>
+  <p>If the browser takes the keyboard away after a combination, for example when you let go of Alt, the page counts that as "focus lost" and the bar says so. Click back where you were, on the same spot in the text box if you were in one, before the next press. Firefox's menu bar is the exception: the page cannot see it, so write it in Notes.</p>
+  <p class="muted">Observe: the page only watches. Take over: the page claims the key press of the listed combinations, which is the least the extension would do. Claim the release too: the page also claims the release of that key and of Ctrl, Alt and Shift.</p>
 
   <section class="bar" aria-label="Mode and last result">
     <!-- autocomplete="off" stops Firefox restoring an old state after a reload. -->
     <label><input type="checkbox" id="takeOver" autocomplete="off"> Take over</label>
     <span class="muted">(off = Observe)</span>
-    <p class="muted">Observe: the page only watches. Take over: the page tries to claim the listed combinations for itself.</p>
+    <label class="extra"><input type="checkbox" id="claimRelease" autocomplete="off" disabled> Claim the release too</label>
+    <p id="focusState" role="status"></p>
+    <p id="altAlone"></p>
     <p id="lastPress" role="status">No combination seen yet.</p>
   </section>
 
@@ -83,23 +98,23 @@
   <button type="button" id="resetText">Reset text</button>
 
   <h2 id="checklistLabel">Checklist</h2>
-  <p class="muted">Any other combination with Ctrl, Alt, Shift or Win is added at the bottom when you press it (not while the cursor is in Notes or Results). Added rows are only observed until you tick "take over too". Each row keeps the strongest result seen; reloading the page clears everything.</p>
+  <p class="muted">Any other combination with Ctrl, Alt, Shift or Win is added at the bottom when you press it (not while the cursor is in Notes or Results). Added rows are only observed until you tick "take over too". Each row keeps the strongest result seen and counts the presses; reloading the page clears everything.</p>
   <div class="scroll" tabindex="0" role="region" aria-labelledby="checklistLabel">
     <table id="checklistTable">
       <colgroup><col class="combo"></colgroup>
-      <colgroup><col class="short" span="3"><col class="editor"></colgroup>
-      <colgroup><col class="short" span="3"><col class="editor"></colgroup>
+      <colgroup><col class="short" span="2"><col class="react"><col class="editor"></colgroup>
+      <colgroup><col class="short" span="2"><col class="react" span="2"><col class="editor"></colgroup>
       <colgroup><col></colgroup>
       <thead>
         <tr>
           <th scope="col" rowspan="2">Combination</th>
           <th scope="colgroup" colspan="4" class="group">Observe</th>
-          <th scope="colgroup" colspan="4" class="group">Take over</th>
+          <th scope="colgroup" colspan="5" class="group">Take over</th>
           <th scope="col" rowspan="2" class="group">Notes</th>
         </tr>
         <tr>
           <th scope="col" class="group">Reached the page</th><th scope="col">Keyup arrived</th><th scope="col">Browser reacted</th><th scope="col">Editor reacted</th>
-          <th scope="col" class="group">Reached the page</th><th scope="col">Keyup arrived</th><th scope="col">Browser reacted</th><th scope="col">Editor reacted</th>
+          <th scope="col" class="group">Reached the page</th><th scope="col">Keyup arrived</th><th scope="col">Browser reacted</th><th scope="col">Browser reacted, release claimed</th><th scope="col">Editor reacted</th>
         </tr>
       </thead>
       <tbody id="checklist"></tbody>
@@ -137,6 +152,8 @@
       { alt: true, shift: true, code: 'ArrowDown' },
       { alt: true, code: 'ArrowUp' },
       { alt: true, code: 'ArrowDown' },
+      { alt: true, code: 'PageUp' },
+      { alt: true, code: 'PageDown' },
       { ctrl: true, alt: true, code: 'ArrowUp' },
       { ctrl: true, alt: true, code: 'ArrowDown' },
       { ctrl: true, shift: true, code: 'ArrowUp' },
@@ -148,15 +165,29 @@
     ];
     const SAMPLE_LINES = ['First line of sample text.', 'Second line, click in the middle.', 'Third line of sample text.'];
     const LOG_SIZE = 30;
+    // A loss of focus counts for a combination when it comes this soon after the
+    // press or after the release of one of its keys. The release matters because a
+    // browser can wait until Alt comes up before it moves the keyboard to its own menu.
     const FOCUS_LOSS_MS = 500;
     const SCROLL_MS = 500; // keyboard scrolling is animated, so its first scroll event can lag the keydown
     const EDITOR_REACTION_MS = 150;
+    // A key that the page believes is down, and that went down or repeated less than
+    // this long ago, is repeating. Longer than the slowest keyboard repeat.
+    const REPEAT_GAP_MS = 1500;
     const MODES = { observe: 'Observe', takeOver: 'Take over' };
+    // By the start of KeyboardEvent.code. `flag` is the name used in a combination.
+    const MODIFIERS = {
+      Control: { flag: 'ctrl', label: 'Ctrl' },
+      Alt: { flag: 'alt', label: 'Alt' },
+      Shift: { flag: 'shift', label: 'Shift' },
+      Meta: { flag: 'meta', label: 'Win' },
+    };
     // Weakest to strongest. A later, weaker result never replaces a stronger one.
     const REACTIONS = ['not seen', 'none', 'selection changed', 'text changed'];
 
     const $ = (id) => document.getElementById(id);
     const takeOver = $('takeOver');
+    const claimRelease = $('claimRelease');
     const rich = $('rich');
     const plain = $('plain');
     const results = $('results');
@@ -164,8 +195,17 @@
     const log = $('log');
 
     const rows = new Map(); // combo id -> row
+    const presses = []; // every press of a checklist combination, oldest first
     const heldKeys = new Map(); // code -> the press that started it, or null if it has no row
-    let lastPress = null; // the press that a blur or an editor event is credited to
+    const lastDownAt = new Map(); // code -> time of its last keydown, repeats included
+    const modifiersDown = []; // labels of the modifier keys held, in the order they went down
+    const chord = new Set(); // flags of the modifiers pressed since none was held
+    // The control: Alt pressed and released with nothing else. Chrome on Windows answers
+    // it by taking the keyboard, which shows that the page can see that happen.
+    const altAlone = { taps: 0, lost: 0, lastMs: null };
+    let altTap = null; // Alt went down with nothing else held: { upAt }, null until it comes up
+    let lastPress = null; // the press that a blur, a scroll or an editor event is credited to
+    let pageHasFocus = false; // what the focus line in the bar says
 
     // ---- Identifying combinations and focus ----
 
@@ -174,15 +214,30 @@
     }
 
     function modifierNames(combo) {
-      return [combo.ctrl && 'Ctrl', combo.alt && 'Alt', combo.shift && 'Shift', combo.meta && 'Win'].filter(Boolean);
+      return Object.values(MODIFIERS).filter(({ flag }) => combo[flag]).map(({ label }) => label);
     }
 
     function comboId(combo) {
       return [...modifierNames(combo), combo.code].join('+');
     }
 
+    // The entry in MODIFIERS when the event is for a modifier key itself, otherwise null.
+    function modifierOf(event) {
+      const match = /^(Control|Alt|Shift|Meta)(Left|Right)$/.exec(event.code);
+      return match ? MODIFIERS[match[1]] : null;
+    }
+
     function isModifierKey(event) {
-      return /^(Control|Alt|Shift|Meta)(Left|Right)$/.test(event.code);
+      return modifierOf(event) !== null;
+    }
+
+    // A modifier whose keyup the page never saw must not count as held for ever:
+    // every key event says which modifiers are down at that moment.
+    function syncModifiers(event) {
+      for (const { flag, label } of Object.values(MODIFIERS)) {
+        const index = modifiersDown.indexOf(label);
+        if (index !== -1 && !event[`${flag}Key`]) modifiersDown.splice(index, 1);
+      }
     }
 
     function focusPlace() {
@@ -196,24 +251,78 @@
     // ---- Checklist rows ----
 
     function newResult() {
-      return { reached: 'not seen', keyup: 'not seen', lostFocus: 'not seen', scrolled: 'not seen', contenteditable: 'not seen', textarea: 'not seen' };
+      return { reached: 'not seen', keyup: 'not seen', contenteditable: 'not seen', textarea: 'not seen' };
+    }
+
+    // What became of the keyboard focus after a press:
+    //   lost        the page lost it soon after the press or after one of its keys came up
+    //   kept        all its keys came up and no loss of focus was reported
+    //   unfinished  something else happened before all its keys were seen coming up
+    //   open        still being watched
+    function focusOutcome(press) {
+      if (press.lost) return 'lost';
+      const allUp = press.keysDown.size === 0;
+      if (allUp && (press.settled || performance.now() - press.lastEventAt > FOCUS_LOSS_MS)) return 'kept';
+      return press.settled ? 'unfinished' : 'open';
+    }
+
+    // Whether Alt came up before the main key did. That is when a browser is most
+    // likely to treat the Alt as pressed on its own.
+    function altCameUpFirst(press) {
+      const order = press.released.map(({ label }) => label);
+      const alt = order.indexOf(MODIFIERS.Alt.label);
+      const key = order.indexOf(press.combo.code);
+      return alt !== -1 && (key === -1 || alt < key);
     }
 
     // One cell for everything the browser itself did with a combination: scrolling
     // the page (the default for arrow keys outside an editor) and taking focus away.
-    function browserReaction(result) {
-      if (result.lostFocus === 'not seen' && result.scrolled === 'not seen') return 'not seen';
-      const seen = [result.scrolled === 'yes' && 'page scrolled', result.lostFocus === 'yes' && 'lost focus'].filter(Boolean);
-      return seen.join(', ') || 'no';
+    // `wantsAltFirst` adds a reminder while no press has yet let go of Alt first.
+    function browserReaction(list, wantsAltFirst) {
+      if (list.length === 0) return 'not seen';
+      const outcomes = list.map(focusOutcome);
+      const count = (outcome) => outcomes.filter((value) => value === outcome).length;
+      const lost = count('lost');
+      const kept = count('kept');
+      const unfinished = count('unfinished');
+      const parts = [];
+      if (list.some((press) => press.scrolled)) parts.push('page scrolled');
+      if (lost) parts.push(`focus lost ${lost}/${lost + kept}`);
+      else if (kept) parts.push(`no \u00d7${kept}`);
+      if (unfinished) parts.push(`release not seen \u00d7${unfinished}`);
+      const finished = list.filter((press, index) => outcomes[index] === 'lost' || outcomes[index] === 'kept');
+      if (wantsAltFirst && !finished.some(altCameUpFirst)) parts.push('Alt first not tried');
+      return parts.join(', ') || 'watching';
+    }
+
+    // The result columns of a mode, in table order. Take over has one more.
+    function columnTitles(mode) {
+      const titles = ['reached page', 'keyup', 'browser reacted'];
+      if (mode === 'takeOver') titles.push('browser reacted, release claimed');
+      return [...titles, 'editor reacted'];
+    }
+
+    // The values for those columns. `editor` is passed in because the table and the
+    // pasted results word it differently.
+    function columnValues(mode, row, editor) {
+      const result = row.results[mode];
+      const list = row.presses.filter((press) => press.mode === mode);
+      // What Alt does on its release only matters once the page claims the press.
+      const wantsAltFirst = mode === 'takeOver' && Boolean(row.combo.alt);
+      const values = [result.reached, result.keyup, browserReaction(list.filter((press) => !press.releaseClaimed), wantsAltFirst)];
+      if (mode === 'takeOver') values.push(browserReaction(list.filter((press) => press.releaseClaimed), wantsAltFirst));
+      return [...values, editor];
     }
 
     function addRow(combo, isCandidate) {
       const tr = checklist.insertRow();
       const row = {
         id: comboId(combo),
+        combo,
         added: !isCandidate,
         claim: isCandidate, // may Take over mode claim it?
         results: { observe: newResult(), takeOver: newResult() },
+        presses: [],
         cells: {},
         note: document.createElement('input'),
       };
@@ -225,7 +334,7 @@
       tr.append(heading);
 
       for (const mode of Object.keys(MODES)) {
-        row.cells[mode] = [0, 1, 2, 3].map(() => tr.insertCell());
+        row.cells[mode] = columnTitles(mode).map(() => tr.insertCell());
         row.cells[mode][0].className = 'group';
       }
 
@@ -261,7 +370,7 @@
       for (const mode of Object.keys(MODES)) {
         const result = row.results[mode];
         const editor = `rich: ${result.contenteditable}\nplain: ${result.textarea}`;
-        [result.reached, result.keyup, browserReaction(result), editor].forEach((text, index) => {
+        columnValues(mode, row, editor).forEach((text, index) => {
           const cell = row.cells[mode][index];
           cell.textContent = text;
           cell.classList.toggle('muted', result.reached === 'not seen');
@@ -272,7 +381,7 @@
 
     // The checklist row for a keydown, adding one for a new combination. Returns null
     // when the event does not belong in the checklist.
-    function rowForKeydown(event, place) {
+    function rowForKeydown(event, place, repeat) {
       // The results box is left alone so that Ctrl+C by hand works: adding a row
       // there would rewrite the text and drop the selection.
       if (!event.isTrusted || !event.code || event.isComposing || isModifierKey(event) || place === 'results') return null;
@@ -282,7 +391,7 @@
 
       const modifiers = modifierNames(combo);
       const typesCapital = place !== 'page' && modifiers.join() === 'Shift' && event.key.length === 1;
-      if (event.repeat || modifiers.length === 0 || place === 'notes' || typesCapital) return null;
+      if (repeat || modifiers.length === 0 || place === 'notes' || typesCapital) return null;
       return addRow(combo, false);
     }
 
@@ -293,74 +402,239 @@
       event.stopPropagation();
     }
 
+    // Redraws what is shown about a press.
+    function refresh(press) {
+      renderRow(press.row);
+      if (press === lastPress) $('lastPress').textContent = statusText(press);
+    }
+
+    // Nothing that happens from now on belongs to this press.
+    function settle(press) {
+      if (!press || press.settled) return;
+      press.settled = true;
+      refresh(press);
+    }
+
+    // One of the keys of a press came up. `part` is 'key' or the flag of a modifier.
+    function noteRelease(press, part, label) {
+      if (press !== lastPress || press.settled || !press.keysDown.delete(part)) return;
+      const now = performance.now();
+      press.released.push({ label, at: Math.round(now - press.time) });
+      press.lastEventAt = now;
+      // With everything up, the wait for a reaction ends by the clock: show the result then.
+      if (press.keysDown.size === 0) setTimeout(refresh, FOCUS_LOSS_MS + 20, press);
+      refresh(press);
+    }
+
+    function statusText(press) {
+      const how = press.releaseClaimed ? `${MODES[press.mode]}, release claimed` : MODES[press.mode];
+      const parts = [`Last combination: ${press.row.id} reached the page (${how}, focus: ${press.place}).`];
+      if (press.scrolled) parts.push('The page scrolled.');
+      if (press.released.length) parts.push(`Let go in this order: ${press.released.map(({ label }) => label).join(', ')}.`);
+      const outcome = focusOutcome(press);
+      if (outcome === 'lost') parts.push(`The page lost the keyboard ${press.lost.ms} ms after ${press.lost.after}. Click back where you were.`);
+      if (outcome === 'kept') parts.push('No loss of focus.');
+      if (outcome === 'unfinished') parts.push('Something else came before all of its keys were up, so what the browser does on release is not known.');
+      return parts.join(' ');
+    }
+
     function onKeydown(event) {
+      const now = performance.now();
       const place = focusPlace();
-      const row = rowForKeydown(event, place);
+      const modifier = modifierOf(event);
+      syncModifiers(event);
+      // Chrome on Windows can report an auto-repeat as a fresh press while Alt is
+      // held, so the page also goes by what it knows to be down.
+      const known = modifier
+        ? modifiersDown.includes(modifier.label)
+        : heldKeys.has(event.code) && now - lastDownAt.get(event.code) < REPEAT_GAP_MS;
+      const repeat = event.repeat || known;
+      lastDownAt.set(event.code, now);
+
+      const row = rowForKeydown(event, place, repeat);
       const claimed = Boolean(row && row.claim && takeOver.checked);
       if (claimed) claimEvent(event); // repeats too, or holding the key would still move the cursor
       addLogEntry(event, place);
-      if (event.repeat || !event.isTrusted || isModifierKey(event)) return;
+      if (!event.isTrusted) return;
+      if (repeat) {
+        // Once a modifier is let go, the key repeats as another combination. If the
+        // page scrolls after that, it is not the doing of the one that was pressed.
+        const press = heldKeys.get(event.code);
+        if (press && press.row.id !== comboId(comboOf(event))) press.scrollClosed = true;
+        return;
+      }
+
+      // A key pressed afresh, modifier or not, starts something new: what the browser
+      // does from here on is no longer its reaction to the last combination.
+      settle(lastPress);
+      const alone = heldKeys.size === 0 && modifierNames(comboOf(event)).length === 1;
+      altTap = modifier === MODIFIERS.Alt && alone ? { upAt: null } : null;
+      if (modifier) {
+        if (modifiersDown.length === 0) chord.clear();
+        chord.add(modifier.flag);
+        modifiersDown.push(modifier.label);
+        return;
+      }
 
       // Results are filed by what the page really did, so an unclaimed row counts
       // as Observe even while Take over is switched on.
       const mode = claimed ? 'takeOver' : 'observe';
-      lastPress = row && { row, mode, claimed, place, result: row.results[mode], time: performance.now(), selection: selectionState(place) };
-      heldKeys.set(event.code, lastPress);
-      if (!row) return;
+      const combo = comboOf(event);
+      const press = row && {
+        number: presses.length + 1,
+        row, mode, claimed, place, combo,
+        releaseClaimed: claimed && claimRelease.checked,
+        result: row.results[mode],
+        time: now, // of the keydown: a scroll or an editor event is credited by it
+        lastEventAt: now, // of the last key event of this press: a loss of focus is credited by it
+        keysDown: new Set(['key', ...Object.values(MODIFIERS).map(({ flag }) => flag).filter((flag) => combo[flag])]),
+        held: [...modifiersDown], // the modifiers in the order they went down, as far as the page saw it
+        released: [], // { label, at } in the order the keys came up; `at` is ms after the keydown
+        lost: null, // { at, ms, after } once the page lost the keyboard because of this press
+        scrolled: false,
+        scrollClosed: false, // a later scroll is no longer this press's doing
+        settled: false,
+        selection: selectionState(place),
+      };
+      lastPress = press;
+      heldKeys.set(event.code, press);
+      if (!press) return;
 
-      const { result } = lastPress;
-      result.reached = 'yes';
-      if (result.keyup !== 'yes') result.keyup = 'no';
-      if (result.lostFocus !== 'yes') result.lostFocus = 'no';
-      if (result.scrolled !== 'yes') result.scrolled = 'no';
-      recordReaction(lastPress, 'none');
-      renderRow(row);
-      $('lastPress').textContent = `Last combination: ${row.id} reached the page (${MODES[mode]}, focus: ${place}).`;
+      presses.push(press);
+      row.presses.push(press);
+      press.result.reached = 'yes';
+      if (press.result.keyup !== 'yes') press.result.keyup = 'no';
+      recordReaction(press, 'none');
+      refresh(press);
     }
 
     function onKeyup(event) {
       if (event.isTrusted) {
-        // Look up by key only: the modifiers are often released first.
-        const press = heldKeys.get(event.code);
-        if (press) {
-          if (press.claimed) claimEvent(event);
-          press.result.keyup = 'yes';
-          renderRow(press.row);
-        } else if (!heldKeys.has(event.code)) {
-          // A keyup without a keydown means something else swallowed the keydown.
-          const row = rows.get(comboId(comboOf(event)));
-          if (row) {
-            row.results[row.claim && takeOver.checked ? 'takeOver' : 'observe'].keyup = 'yes';
-            renderRow(row);
-          }
-        }
-        heldKeys.delete(event.code);
+        const modifier = modifierOf(event);
+        syncModifiers(event);
+        if (modifier) onModifierRelease(event, modifier);
+        else onKeyRelease(event);
       }
       addLogEntry(event, focusPlace());
     }
 
-    function onFocusLost() {
-      if (!lastPress || performance.now() - lastPress.time > FOCUS_LOSS_MS) return;
-      lastPress.result.lostFocus = 'yes';
-      renderRow(lastPress.row);
+    function onKeyRelease(event) {
+      // Look up by key only: the modifiers are often released first.
+      const press = heldKeys.get(event.code);
+      heldKeys.delete(event.code);
+      if (press) {
+        // Take over alone leaves the release to the page and the browser.
+        if (press.releaseClaimed) claimEvent(event);
+        press.result.keyup = 'yes';
+        renderRow(press.row);
+        noteRelease(press, 'key', event.code);
+      } else if (press === undefined) {
+        // A keyup without a keydown means something else swallowed the keydown. Go by
+        // the modifiers that were pressed: one of them may be up again by now.
+        const flags = Object.values(MODIFIERS).map(({ flag }) => [flag, chord.has(flag)]);
+        const combo = chord.size ? { ...Object.fromEntries(flags), code: event.code } : comboOf(event);
+        const row = rows.get(comboId(combo));
+        if (row) {
+          row.results[row.claim && takeOver.checked ? 'takeOver' : 'observe'].keyup = 'yes';
+          renderRow(row);
+        }
+      }
+    }
+
+    // Letting go of Ctrl, Alt or Shift still belongs to the combination pressed with
+    // it: Chrome, for one, can move the keyboard to its menu when Alt comes up.
+    function onModifierRelease(event, modifier) {
+      if (altTap && altTap.upAt === null && modifier === MODIFIERS.Alt) {
+        altTap.upAt = performance.now();
+        altAlone.taps += 1;
+        showAltAlone();
+      }
+      const press = lastPress;
+      if (!press || press.settled || !press.combo[modifier.flag]) return;
+      // preventDefault alone: the page still sees the keyup, but the browser is told
+      // that the page has dealt with it.
+      if (press.releaseClaimed) event.preventDefault();
+      noteRelease(press, modifier.flag, modifier.label);
+    }
+
+    function onFocusLost(event) {
+      if (event.type === 'visibilitychange' && !document.hidden) {
+        showFocus(document.hasFocus());
+        return;
+      }
+      const now = performance.now();
+      if (!pageHasFocus) return; // a blur and a visibilitychange can report the same loss
+      showFocus(false);
+      addLogRow(['focus lost', '-', '-', '-', '-', '-', '-', '-']);
+      // The keyups of what is held go elsewhere now; a stray one later must not find an old press.
+      heldKeys.clear();
+      modifiersDown.length = 0;
+      chord.clear();
+
+      if (altTap && altTap.upAt !== null && now - altTap.upAt <= FOCUS_LOSS_MS) {
+        altAlone.lost += 1;
+        altAlone.lastMs = Math.round(now - altTap.upAt);
+        showAltAlone();
+      }
+      altTap = null;
+
+      const press = lastPress;
+      if (!press || press.settled) return;
+      if (now - press.lastEventAt <= FOCUS_LOSS_MS) {
+        const last = press.released[press.released.length - 1];
+        press.lost = { at: Math.round(now - press.time), ms: Math.round(now - press.lastEventAt), after: last ? `${last.label} came up` : 'the press' };
+      }
+      settle(press);
+    }
+
+    function onFocusBack() {
+      showFocus(true);
+      addLogRow(['focus back', '-', '-', '-', '-', '-', '-', '-']);
+    }
+
+    // A click is the owner's own doing: a loss of focus after it says nothing about the keys.
+    function onPointerDown() {
+      settle(lastPress);
     }
 
     // Only the page itself: scrolling inside the sample text boxes does not bubble here.
     function onPageScrolled() {
-      if (!lastPress || lastPress.scrollNoted || performance.now() - lastPress.time > SCROLL_MS) return;
-      lastPress.scrollNoted = true; // one press fires many scroll events
-      lastPress.result.scrolled = 'yes';
-      renderRow(lastPress.row);
-      $('lastPress').textContent += ' The page scrolled.';
+      const press = lastPress;
+      if (!press || press.scrolled || press.scrollClosed || performance.now() - press.time > SCROLL_MS) return;
+      press.scrolled = true; // one press fires many scroll events
+      refresh(press);
+    }
+
+    function showFocus(hasFocus) {
+      pageHasFocus = hasFocus;
+      const state = $('focusState');
+      state.textContent = hasFocus ? 'The page has the keyboard.' : 'The page does not have the keyboard. Click back where you were.';
+      state.classList.toggle('lost', !hasFocus);
+    }
+
+    function altAloneText() {
+      const { taps, lost, lastMs } = altAlone;
+      if (taps === 0) return 'not tried yet';
+      if (lost === 0) return `no loss of focus seen, ${taps} of ${taps} taps`;
+      return `the page lost the keyboard, ${lost} of ${taps} taps (last time ${lastMs} ms after Alt came up)`;
+    }
+
+    function showAltAlone() {
+      const unproven = altAlone.lost === 0 ? ' Until the page has seen the keyboard taken away, a "no" below is unproven.' : '';
+      $('altAlone').textContent = `Alt on its own: ${altAloneText()}.${unproven}`;
+      updateResults();
+    }
+
+    function addLogRow(values) {
+      const tr = log.insertRow(0);
+      for (const value of values) tr.insertCell().textContent = String(value);
+      while (log.rows.length > LOG_SIZE) log.deleteRow(-1);
     }
 
     function addLogEntry(event, place) {
-      const tr = log.insertRow(0);
       const key = event.key === ' ' ? 'Space' : event.key;
       const modifiers = modifierNames(comboOf(event)).join('+');
-      const values = [event.type, event.code || '-', key ?? '-', modifiers || '-', event.repeat, event.isTrusted, event.defaultPrevented, place];
-      for (const value of values) tr.insertCell().textContent = String(value);
-      while (log.rows.length > LOG_SIZE) log.deleteRow(-1);
+      addLogRow([event.type, event.code || '-', key ?? '-', modifiers || '-', event.repeat, event.isTrusted, event.defaultPrevented, place]);
     }
 
     // ---- Editor reactions ----
@@ -404,28 +678,64 @@
       const cells = [row.id + origin];
       for (const mode of Object.keys(MODES)) {
         const result = row.results[mode];
-        cells.push(result.reached, result.keyup, browserReaction(result), `contenteditable: ${result.contenteditable}; textarea: ${result.textarea}`);
+        cells.push(...columnValues(mode, row, `contenteditable: ${result.contenteditable}; textarea: ${result.textarea}`));
       }
       cells.push(row.note.value.replace(/[\\|]/g, '\\$&')); // a bare | would split the table cell
       return `| ${cells.join(' | ')} |`;
     }
 
+    // One line per press, so the order of events can be read back afterwards.
+    function pressToLine(press) {
+      const how = press.releaseClaimed ? `${MODES[press.mode]}, release claimed` : MODES[press.mode];
+      const ending = {
+        lost: () => `FOCUS LOST ${press.lost.at}`,
+        kept: () => 'no loss of focus',
+        unfinished: () => 'release not seen',
+        open: () => 'still watching',
+      }[focusOutcome(press)]();
+      const held = press.held.length ? [`held ${press.held.join(' then ')}`] : [];
+      const timeline = [...held, ...press.released.map(({ label, at }) => `${label} released ${at}`), ending];
+      const scrolled = press.scrolled ? ' | page scrolled' : '';
+      return `#${press.number} | ${press.row.id} | ${how} | ${press.place} | ${timeline.join('; ')}${scrolled}`;
+    }
+
+    function modeText() {
+      if (!takeOver.checked) return 'Observe (the page only watches)';
+      const release = claimRelease.checked ? ', and so is the release of that key and of Ctrl, Alt and Shift' : '';
+      return `Take over (the key press of the listed combinations is claimed${release})`;
+    }
+
     function updateResults() {
       const columns = ['Combination'];
-      for (const name of Object.values(MODES)) {
-        columns.push(`${name}: reached page`, `${name}: keyup`, `${name}: browser reacted`, `${name}: editor reacted`);
+      for (const [mode, name] of Object.entries(MODES)) {
+        columns.push(...columnTitles(mode).map((title) => `${name}: ${title}`));
       }
       columns.push('Notes');
+      // The page only learns that the keyboard went elsewhere from a loss of focus.
+      // Until it has seen one in this browser, the absence of one proves little.
+      const unproven = 'The page has not seen this browser take the keyboard, so "no" and "no loss of focus" below only mean that none was reported. A menu bar that takes the keys without one, as in Firefox, would not show.';
       const text = [
         `Browser: ${navigator.userAgent}`,
-        `Current mode: ${takeOver.checked ? 'Take over (listed combinations are claimed)' : 'Observe (the page only watches)'}`,
+        `Current mode: ${modeText()}`,
+        `Alt on its own (control): ${altAloneText()}`,
+        ...(altAlone.lost === 0 ? [unproven] : []),
         '',
         `| ${columns.join(' | ')} |`,
         `|${' --- |'.repeat(columns.length)}`,
         ...[...rows.values()].map(rowToMarkdown),
+        '',
+        'Presses, oldest first. Times are ms after the key went down:',
+        ...presses.map(pressToLine),
       ].join('\n');
       // Only write real changes: writing drops any selection the owner made here.
       if (results.value !== text) results.value = text;
+    }
+
+    // Claiming the release only means something on top of Take over.
+    function onModeChange() {
+      claimRelease.disabled = !takeOver.checked;
+      if (!takeOver.checked) claimRelease.checked = false;
+      updateResults();
     }
 
     let copyStatusTimer = 0;
@@ -468,16 +778,22 @@
 
     resetText();
     for (const combo of CANDIDATES) addRow(combo, true);
+    onModeChange();
+    showFocus(document.hasFocus());
+    showAltAlone();
 
     // Capture phase on window is the earliest point at which a page can see a key.
     window.addEventListener('keydown', onKeydown, true);
     window.addEventListener('keyup', onKeyup, true);
-    // Not capture: otherwise every blur inside the page would count as well.
+    // Not capture: otherwise every blur and focus inside the page would count as well.
     window.addEventListener('blur', onFocusLost);
+    window.addEventListener('focus', onFocusBack);
     document.addEventListener('visibilitychange', onFocusLost);
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('scroll', onPageScrolled, { passive: true });
     for (const type of ['selectionchange', 'beforeinput', 'input']) document.addEventListener(type, onEditorEvent, true);
-    takeOver.addEventListener('change', updateResults);
+    takeOver.addEventListener('change', onModeChange);
+    claimRelease.addEventListener('change', updateResults);
     $('resetText').addEventListener('click', resetText);
     $('copyResults').addEventListener('click', copyResults);
   </script>

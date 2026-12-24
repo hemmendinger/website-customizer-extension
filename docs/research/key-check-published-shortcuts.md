@@ -30,7 +30,7 @@ The extension will listen for `keydown` in the capture phase inside the page, an
 | D | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Out | Selects text by paragraph in the prompt box in both browsers. |
 | E | `Shift+↑` / `Shift+↓` | Out while typing | Selects text by line in the prompt box in both browsers. |
 
-Pairs A to F are the ones on `tools/key-check.html`. Pairs G to L were added to the lookup as fallbacks and are not on that page.
+Pairs A to F were the ones on `tools/key-check.html` when the lookup ran. Pairs G to L were added to the lookup as fallbacks; of those, H has since been added to that page.
 
 ### By environment
 
@@ -152,6 +152,15 @@ Read locally on the same day: one input language (US layout) and no Intel graphi
 4. claude.ai's in-app shortcut list, if it has one. A third-party page says `Ctrl+/` opens it.
 5. Firefox: the same presses, confirming the menu bar stays closed.
 6. On a Linux machine with GNOME, if one is available: `Ctrl+Alt+↑` should show up as a `keyup` with no `keydown`, which is the sign that the desktop took the key.
+
+## Notes for the shortcut listener
+
+Found while building and reviewing `tools/key-check.html`. Read from browser source or reasoned from it, not observed:
+
+- In Chrome on Windows an auto-repeat can arrive with `repeat` false while Alt is held, right after another key of the combination is let go. A listener should keep its own record of which keys are down instead of trusting `repeat` alone.
+- If the modifier is let go before the main key, the main key's later repeats arrive as a different combination (plain `↑` after `Alt+↑`). They would move the caret or scroll unless the listener keeps claiming that key until its `keyup`.
+- How much the page claims may decide whether Chrome's menu button takes the focus when Alt comes up. The test page compares two ways: claiming the `keydown` only, and also claiming the key's `keyup` plus `preventDefault` on the `keyup` of the modifiers.
+- A page learns that focus moved to Chrome's toolbar from a window `blur`. Firefox activates its menu bar without one, so a page cannot detect that at all.
 
 ## Sources
 
