@@ -1,0 +1,72 @@
+/* The measures come from docs/research/claude-menu-live-check.md. */
+
+:root {
+  color-scheme: light dark;
+  background: light-dark(#faf9f5, #262624);
+  color: light-dark(#3d3d3a, #c2c0b6);
+  font:
+    14px/20px system-ui,
+    sans-serif;
+}
+
+form {
+  width: 656px;
+  margin: 40px auto;
+}
+
+.box {
+  position: relative;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid light-dark(#d1cfc5, #4a4a46);
+  border-radius: 20px;
+}
+
+[data-testid='chat-input'] {
+  min-height: 48px;
+  padding: 16px 100px 0 8px;
+  outline: none;
+  white-space: pre-wrap;
+}
+
+[data-testid='chat-input-send'] {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+}
+
+.chin {
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.chin-trailing {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.chin-trailing > button {
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+[role='menu'] {
+  position: fixed;
+  top: 200px;
+  left: 300px;
+  padding: 8px;
+  border: 1px solid;
+}
