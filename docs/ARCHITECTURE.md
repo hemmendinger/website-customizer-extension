@@ -99,7 +99,9 @@ A feature reports `ok`, `idle` (nothing to do here) or `off` (with a reason). Th
 1. Make `sites/<site>/` like `sites/claude/`: at least `info.ts`, `site.ts` and an adapter that opens the page.
 2. Make `entrypoints/<site>.content/index.ts` like the one for claude.ai.
 3. Add its info to `sites/index.ts`, and its settings section, if any, to `entrypoints/options/main.ts`.
-4. Run `npm run guards -- --update` and look at the new address in the manifest snapshots.
+4. Run `npm run check`. The guards fail and show the new address and what the new code does to a page. If all of
+   it is right, run `npm run guards -- --update`, which builds again and accepts it. Then write a `why` for each
+   new entry in `tools/guards/bundle-baseline.json`.
 
 **Repair it after claude.ai has changed**
 

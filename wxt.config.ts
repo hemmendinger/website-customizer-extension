@@ -9,7 +9,6 @@ export default defineConfig({
   // Every import is written out, so a file says what it depends on.
   imports: false,
   manifestVersion: 3,
-  targetBrowsers: ['chrome', 'firefox'],
   manifest: ({ browser }) => ({
     name: 'Website Customizer',
     description: 'Small improvements to the websites we use.',

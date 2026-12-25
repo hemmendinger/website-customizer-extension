@@ -3,7 +3,7 @@
   "compilerOptions": {
     // Browser code must not see Node's types. `tools` has its own tsconfig.
     "types": [],
-    // No path aliases: relative imports keep the layering rules in eslint.config.mjs readable.
+    // No path aliases: the table in tools/guards/layers.ts knows relative imports only.
     "paths": {},
     "exactOptionalPropertyTypes": true,
     "noImplicitReturns": true,
@@ -13,6 +13,5 @@
     // Lets Node run our TypeScript as it is, without a build step.
     "erasableSyntaxOnly": true
   },
-  "include": ["src", "*.config.ts", ".wxt/wxt.d.ts"],
-  "exclude": ["node_modules", ".output", "release"]
+  "include": ["src", "*.config.ts", ".wxt/wxt.d.ts"]
 }
