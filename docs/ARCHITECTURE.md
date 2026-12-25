@@ -43,18 +43,18 @@ tools/                check, guards, smoke test, release
 
 ## Who may import whom
 
-| Folder                                | May use                                    | Never                                    |
-| ------------------------------------- | ------------------------------------------ | ---------------------------------------- |
-| `core`                                | itself                                     | websites, `platform`, WXT                |
-| `platform`                            | `core/ports.ts`, WXT                       | websites, page code                      |
-| `sites/*/domain`                      | its own folder                             | everything else, the DOM included        |
-| `sites/*/adapter`                     | `core`, its `domain`                       | features, settings page, the actuator    |
-| `sites/*/features`                    | `core`, its `domain`, `adapter/page.ts`    | the rest of the adapter, the menu driver |
-| `sites/*/options`, `popup`, `options` | `ui`, `core`, each feature's `settings.ts` | page code                                |
-| `entrypoints`                         | everything they plug together              | –                                        |
+[layers.ts](../tools/guards/layers.ts) has the table: for each kind of file, what it may import. Everything else is
+forbidden, packages included. Lint enforces it, no file can switch a rule off, and a test proves that each row
+holds. The ideas behind it:
 
-Lint enforces this ([eslint.config.mjs](../eslint.config.mjs)), rules cannot be switched off inside a file,
-and a test proves that each rule fires.
+- `core` knows no website, and no website knows another.
+- Only the menu driver and our own toolbar use the actuator. Features act on a page through their website's
+  adapter, and see nothing of it but `page.ts`.
+- `domain` imports nothing from outside its folder. It is also type-checked without the DOM.
+- The popup and the settings page contain no page code. So `info.ts` and a feature's `settings.ts`, which they
+  share with the content script, may not import any either.
+- Only `platform` and the content scripts use WXT. Nobody uses another package.
+- Tests and fixtures may import anything.
 
 ## What happens when you click a model button
 

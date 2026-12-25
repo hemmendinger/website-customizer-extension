@@ -1,64 +1,27 @@
 import { expect, test } from 'vitest';
 import { baselineFor, compare, scan, stableName, type FoundMatch } from './bundle-guard.ts';
+import { EXAMPLES, HARMLESS } from './forbidden-examples.ts';
+import { FORBIDDEN } from './forbidden.ts';
 
-const patternsIn = (code: string): string[] => scan(code).map(({ pattern }) => pattern);
-
-test.each([
-  ['button.click();', '.click('],
-  ['button?.click();', '.click('],
-  ['button.click?.();', '.click('],
-  ['target.dispatchEvent(new Event("x"));', '.dispatchEvent('],
-  ['form.submit();', '.submit('],
-  ['form.requestSubmit();', '.requestSubmit('],
-  ['field.focus();', '.focus('],
-  ['field.blur();', '.blur('],
-  ['document.execCommand("copy");', '.execCommand('],
-  ['window.fetch(url);', 'fetch('],
-  ['new XMLHttpRequest();', 'XMLHttpRequest'],
-  ['new WebSocket(url);', 'WebSocket'],
-  ['new EventSource(url);', 'EventSource'],
-  ['new WebTransport(url);', 'WebTransport'],
-  ['navigator.sendBeacon(url);', 'sendBeacon'],
-  ['eval(code);', 'eval('],
-  ['new Function("return 1");', 'new Function('],
-  ['node.innerHTML = text;', 'innerHTML'],
-  ['node.outerHTML = text;', 'outerHTML'],
-  ['node.insertAdjacentHTML("beforeend", text);', 'insertAdjacentHTML'],
-  ['document.writeln(text);', 'document.write'],
-  ['window.postMessage(data, "*");', 'postMessage('],
-  ['const page = await import("./page.js");', 'import('],
-])('finds %s', (code, pattern) => {
-  expect(patternsIn(code)).toEqual([pattern]);
+test('finds everything in the list, exactly once', () => {
+  expect(FORBIDDEN.map(({ name }) => name)).toEqual([...new Set(EXAMPLES.map(([name]) => name))]);
+  expect(scan('a.js', EXAMPLES.map(([, code]) => code).join('\n'))).toEqual(
+    EXAMPLES.map(([pattern, source], index) => ({ pattern, line: index + 1, source })),
+  );
 });
 
-test.each([
-  'prefetch(url);',
-  'button.onclick = handler;',
-  'const { focus } = options;',
-  'import { a } from "./a.js";',
-  '// button.click()',
-  '/**\n * button.click()\n */',
-  'const a = `x ${ b /* button.click() */ } y`;',
-])('ignores %s', (code) => {
-  expect(patternsIn(code)).toEqual([]);
+test.each(HARMLESS)('ignores %s', (code) => {
+  expect(scan('a.js', code)).toEqual([]);
 });
 
-// Each of these could make a careless scanner believe that a comment has started.
-test.each([
-  'const matches = ["https://claude.ai/*"]; button.click();',
-  "const url = 'https://claude.ai'; button.click();",
-  'const url = `https://${ host ? `//${host}` : "" }//`; button.click();',
-  'const slashes = text.replace(/[/*]/g, "").replace(/\\//, ""); button.click();',
-  '// a comment\n/^\\//.test(text); button.click();',
-  'const half = width / 2; button.click(); // half / 2',
-])('is not fooled by %s', (code) => {
-  expect(patternsIn(code)).toEqual(['.click(']);
-});
-
-test('reports the line in the original file and its text with comments', () => {
-  expect(scan('/*\n\n*/\n  button.click(); // why\n')).toEqual([
-    { pattern: '.click(', line: 4, source: 'button.click(); // why' },
+test('a comment cannot hide anything', () => {
+  expect(scan('a.js', '/* eslint-disable */\n  button.click(); // eslint-disable-line')).toEqual([
+    { pattern: '.click(', line: 2, source: 'button.click(); // eslint-disable-line' },
   ]);
+});
+
+test('does not pass over a file that it cannot read', () => {
+  expect(() => scan('a.js', '\nconst = 1;')).toThrow('a.js:2 cannot be checked. Parsing error');
 });
 
 test('replaces the hash in chunk names only', () => {

@@ -1,7 +1,9 @@
+import { posix } from 'node:path';
 import { ESLint } from 'eslint';
 import tseslint from 'typescript-eslint';
 import { describe, expect, test } from 'vitest';
 import { ROOT } from '../lib/builds.ts';
+import { EXAMPLES, HARMLESS } from './forbidden-examples.ts';
 
 /**
  * Proves that the safety and layer rules in eslint.config.mjs really fire. A typo in a selector or a file
@@ -11,142 +13,171 @@ import { ROOT } from '../lib/builds.ts';
 // Type-aware rules need files that exist, and loading the whole project would take most of the time.
 const eslint = new ESLint({ cwd: ROOT, overrideConfig: tseslint.configs.disableTypeChecked });
 
-async function brokenRules(filePath: string, code: string): Promise<(string | null)[]> {
-  const [result] = await eslint.lintText(code, { filePath });
-  return result?.messages.map(({ ruleId }) => ruleId) ?? ['not linted'];
+/** The lines in which the rule finds an error, once for each error. A warning would not stop anyone. */
+async function linesFound(rule: string, file: string, lines: string[]): Promise<string[]> {
+  const [result] = await eslint.lintText(lines.join('\n'), { filePath: `src/${file}` });
+  const errors = result?.messages.filter(({ ruleId, severity }) => ruleId === rule && severity === 2) ?? [];
+  return errors.map(({ line }) => lines[line - 1] ?? '');
 }
 
-const CORE = 'src/core/some-module.ts';
-const ACTUATOR = 'src/core/page-actions/actuator.ts';
-
-const CLICK_AND_FOCUS = ['button.click();', 'button?.click();', 'field.focus();', 'field.blur();'];
-
-const NEVER_ALLOWED = [
-  ['button.dispatchEvent(new Event("click"));', 'no-restricted-syntax'],
-  ['form.submit();', 'no-restricted-syntax'],
-  ['form.requestSubmit();', 'no-restricted-syntax'],
-  ['document.execCommand("insertText", false, "x");', 'no-restricted-syntax'],
-  ['node.insertAdjacentHTML("beforeend", "x");', 'no-restricted-syntax'],
-  ['node.innerHTML = "x";', 'no-restricted-syntax'],
-  ['node.outerHTML = "x";', 'no-restricted-syntax'],
-  ['field.value = "x";', 'no-restricted-syntax'],
-  ['document.write("x");', 'no-restricted-syntax'],
-  ['window.postMessage("x");', 'no-restricted-syntax'],
-  ['void import("../sites/index.ts");', 'no-restricted-syntax'],
-  ['navigator.sendBeacon("x");', 'no-restricted-syntax'],
-  ['void fetch("x");', 'no-restricted-globals'],
-  ['void window.fetch("x");', 'no-restricted-globals'],
-  ['void self.fetch("x");', 'no-restricted-globals'],
-  ['void globalThis.fetch("x");', 'no-restricted-globals'],
-  ['export const x = new window.WebSocket("x");', 'no-restricted-globals'],
-  ['export const x = new XMLHttpRequest();', 'no-restricted-globals'],
-  ['export const x = new WebSocket("x");', 'no-restricted-globals'],
-  ['export const x = new EventSource("x");', 'no-restricted-globals'],
-  ['export const x = new WebTransport("x");', 'no-restricted-globals'],
-  ['eval("x");', 'no-eval'],
-  ['export const x = new Function("x");', 'no-new-func'],
-] as const;
-
 describe('safety', () => {
-  test.each(CLICK_AND_FOCUS)('core may not: %s', async (code) => {
-    expect(await brokenRules(CORE, code)).toEqual(['no-restricted-syntax']);
-  });
+  const ALLOWED_IN_ACTUATOR = ['.click(', '.focus(', '.blur('];
+  const ALLOWED_IN_OWN_PAGES = ['.focus(', '.blur(', '.value ='];
+  // The network and running text as code, from `fetch(` on, are forbidden in tests too.
+  const names = EXAMPLES.map(([name]) => name);
+  const ALLOWED_IN_TESTS = names.slice(0, names.indexOf('fetch('));
 
-  test.each(CLICK_AND_FOCUS)('the actuator may: %s', async (code) => {
-    expect(await brokenRules(ACTUATOR, code)).toEqual([]);
-  });
-
-  test.each(NEVER_ALLOWED)('neither core nor the actuator may: %s', async (code, rule) => {
-    expect(await brokenRules(CORE, code)).toEqual([rule]);
-    expect(await brokenRules(ACTUATOR, code)).toEqual([rule]);
-  });
-
-  test('our own pages may move their focus and fill in their fields, but not click or submit', async () => {
-    for (const filePath of ['src/ui/dom.ts', 'src/entrypoints/popup/popup.ts']) {
-      expect(await brokenRules(filePath, 'field.focus(); field.value = "x";')).toEqual([]);
-      expect(await brokenRules(filePath, 'button.click();')).toEqual(['no-restricted-syntax']);
-      expect(await brokenRules(filePath, 'form.submit();')).toEqual(['no-restricted-syntax']);
-    }
+  test.each<[file: string, allowed: string[]]>([
+    ['core/runtime.ts', []],
+    ['core/page-actions/menu-driver.ts', []],
+    ['core/page-actions/actuator.ts', ALLOWED_IN_ACTUATOR],
+    ['platform/storage.ts', []],
+    ['sites/claude/adapter/page.ts', []],
+    ['sites/claude/features/some-feature/feature.ts', []],
+    ['sites/claude/options/section.ts', ALLOWED_IN_OWN_PAGES],
+    ['ui/dom.ts', ALLOWED_IN_OWN_PAGES],
+    ['entrypoints/popup/popup.ts', ALLOWED_IN_OWN_PAGES],
+    ['entrypoints/options/main.ts', ALLOWED_IN_OWN_PAGES],
+    ['entrypoints/claude.content/index.ts', []],
+    ['core/runtime.test.ts', ALLOWED_IN_TESTS],
+    ['core/fixtures/harness.ts', ALLOWED_IN_TESTS],
+  ])('%s may only: %j', async (file, allowed) => {
+    const lines = [...EXAMPLES.map(([, code]) => code), ...HARMLESS];
+    const forbidden = EXAMPLES.filter(([name]) => !allowed.includes(name)).map(([, code]) => code);
+    expect(await linesFound('no-restricted-syntax', file, lines)).toEqual(forbidden);
   });
 
   test.each([
-    '// eslint-disable-next-line\n',
-    '/* eslint-disable */\n',
-    '/* eslint no-restricted-syntax: "off" */\n',
+    '// eslint-disable-next-line',
+    '/* eslint-disable */',
+    '/* eslint no-restricted-syntax: "off" */',
   ])('a comment does not switch a rule off: %s', async (comment) => {
-    expect(await brokenRules(CORE, `${comment}button.click();`)).toContain('no-restricted-syntax');
+    const lines = [comment, 'button.click();'];
+    expect(await linesFound('no-restricted-syntax', 'core/runtime.ts', lines)).toEqual(['button.click();']);
   });
 });
 
 describe('layers', () => {
-  const MENU_DRIVER = 'src/core/page-actions/menu-driver.ts';
-  const PLATFORM = 'src/platform/storage.ts';
-  const UI = 'src/ui/some-module.ts';
-  const FEATURE = 'src/sites/claude/features/some-feature/feature.ts';
-  const ADAPTER = 'src/sites/claude/adapter/page.ts';
-  const DOMAIN = 'src/sites/claude/domain/some-logic.ts';
-  const SITE_OPTIONS = 'src/sites/claude/options/section.ts';
-  const OPTIONS_PAGE = 'src/entrypoints/options/main.ts';
-  const POPUP = 'src/entrypoints/popup/main.ts';
+  const CORE = ['core/ports.ts', 'core/settings.ts'];
+  const PAGE_CODE = [
+    ...CORE,
+    'core/dom/timing.ts',
+    'core/page-actions/gesture.ts',
+    'core/page-actions/page-problem.ts',
+    'core/toolbar/toolbar.ts',
+    'core/toolbar/toolbar.css?inline',
+  ];
+  const DRIVER = 'core/page-actions/menu-driver.ts';
+  const ACTUATOR = 'core/page-actions/actuator.ts';
+  const OWN_PAGE = [...CORE, 'platform/storage.ts', 'ui/dom.ts', 'sites/index.ts'];
+  const WXT = 'wxt/utils/define-content-script';
 
-  test.each([
-    ['core → sites', CORE, '../sites/index.ts'],
-    ['core → sites, without a file name', CORE, '../sites'],
-    ['core → ui', CORE, '../ui/dom.ts'],
-    ['core → actuator', CORE, './page-actions/actuator.ts'],
-    ['core → platform', CORE, '../platform/storage.ts'],
-    ['core → wxt', CORE, 'wxt/browser'],
-    ['core → @wxt-dev', CORE, '@wxt-dev/storage'],
-    ['menu driver → sites', MENU_DRIVER, '../../sites/index.ts'],
-    ['platform → sites', PLATFORM, '../sites/index.ts'],
-    ['platform → page code', PLATFORM, '../core/page-actions/gesture.ts'],
-    ['ui → sites', UI, '../sites/index.ts'],
-    ['ui → platform', UI, '../platform/storage.ts'],
-    ['ui → wxt', UI, 'wxt/browser'],
-    ['ui → page code', UI, '../core/toolbar/toolbar.ts'],
-    ['sites → platform', 'src/sites/index.ts', '../platform/storage.ts'],
-    ['sites → wxt', 'src/sites/index.ts', 'wxt/browser'],
-    ['domain → its own site', DOMAIN, '../info.ts'],
-    ['domain → its own site, in disguise', DOMAIN, './../info.ts'],
-    ['domain → core', DOMAIN, '../../../core/parse.ts'],
-    ['domain → a package', DOMAIN, 'wxt/browser'],
-    ['adapter → features', ADAPTER, '../features/some-feature/settings.ts'],
-    ['adapter → actuator', ADAPTER, '../../../core/page-actions/actuator.ts'],
-    ['adapter → platform', ADAPTER, '../../../platform/storage.ts'],
-    ['adapter → wxt', ADAPTER, 'wxt/browser'],
-    ['features → actuator', FEATURE, '../../../../core/page-actions/actuator.ts'],
-    ['features → menu driver', FEATURE, '../../../../core/page-actions/menu-driver.ts'],
-    ['features → locators', FEATURE, '../../adapter/locators.ts'],
-    ['features → platform', FEATURE, '../../../../platform/storage.ts'],
-    ['features → wxt', FEATURE, 'wxt/browser'],
-    ['site options → adapter', SITE_OPTIONS, '../adapter/page.ts'],
-    ['site options → feature code', SITE_OPTIONS, '../features/some-feature/feature.ts'],
-    ['site options → platform', SITE_OPTIONS, '../../../platform/storage.ts'],
-    ['site options → wxt', SITE_OPTIONS, 'wxt/browser'],
-    ['options page → adapter', OPTIONS_PAGE, '../../sites/claude/adapter/page.ts'],
-    ['popup → adapter', POPUP, '../../sites/claude/adapter/page.ts'],
-    ['popup → wxt', POPUP, 'wxt/browser'],
-  ])('forbidden: %s', async (_name, filePath, target) => {
-    expect(await brokenRules(filePath, `export * from '${target}';`)).toEqual(['no-restricted-imports']);
-    expect(await brokenRules(filePath, `import '${target}';`)).toEqual(['no-restricted-imports']);
+  const filesOf = (site: string) => ({
+    info: `sites/${site}/info.ts`,
+    site: `sites/${site}/site.ts`,
+    domain: `sites/${site}/domain/models.ts`,
+    page: `sites/${site}/adapter/page.ts`,
+    locators: `sites/${site}/adapter/locators.ts`,
+    settings: `sites/${site}/features/some-feature/settings.ts`,
+    feature: `sites/${site}/features/some-feature/feature.ts`,
+    helper: `sites/${site}/features/command-runner.ts`,
+    options: `sites/${site}/options/section.ts`,
+  });
+  const claude = filesOf('claude');
+  const other = filesOf('other');
+
+  /** A file for every row of the table, and all that it may import. */
+  const MAY_IMPORT: Record<string, string[]> = {
+    'core/runtime.ts': [...PAGE_CODE, DRIVER],
+    'core/page-actions/gesture.ts': [...PAGE_CODE, DRIVER],
+    'core/page-actions/menu-driver.ts': [...PAGE_CODE, ACTUATOR],
+    'core/toolbar/buttons.ts': [...PAGE_CODE, DRIVER],
+    'core/toolbar/toolbar.ts': [...PAGE_CODE, ACTUATOR],
+    'platform/storage.ts': ['core/ports.ts', 'platform/storage.ts', WXT],
+    'ui/dom.ts': [...CORE, 'ui/dom.ts'],
+    'sites/index.ts': [...CORE, claude.info, other.info],
+    [claude.info]: [...CORE, claude.settings],
+    [claude.site]: [...CORE, claude.info, claude.page, claude.feature],
+    [claude.domain]: [claude.domain],
+    [claude.locators]: [...PAGE_CODE, DRIVER, claude.domain, claude.page, claude.locators],
+    [claude.settings]: [...CORE, claude.domain],
+    [claude.feature]: [
+      ...PAGE_CODE,
+      claude.domain,
+      claude.page,
+      claude.settings,
+      claude.feature,
+      claude.helper,
+    ],
+    [claude.options]: [...CORE, 'ui/dom.ts', claude.domain, claude.settings, claude.options],
+    'entrypoints/popup/main.ts': [...OWN_PAGE, 'entrypoints/popup/main.ts'],
+    'entrypoints/options/main.ts': [
+      ...OWN_PAGE,
+      'entrypoints/options/main.ts',
+      claude.options,
+      other.options,
+    ],
+    'entrypoints/claude.content/index.ts': [
+      ...PAGE_CODE,
+      'platform/storage.ts',
+      claude.info,
+      claude.site,
+      other.info,
+      other.site,
+      WXT,
+    ],
+  };
+
+  const NOBODY_MAY_IMPORT = [
+    'core/fixtures/harness.ts',
+    'ui/fixtures/find.ts',
+    'entrypoints/claude.content/index.ts',
+    'core/page-actions/not-in-the-table.ts',
+    'sites/not-in-the-table.ts',
+    'sites/claude/not-in-the-table.ts',
+    'core/toolbar',
+    'sites',
+    'wxt',
+    '@wxt-dev/storage',
+    'vitest',
+  ];
+
+  const TARGETS = [
+    ...new Set([...Object.values(MAY_IMPORT).flat(), ...Object.values(other), ...NOBODY_MAY_IMPORT]),
+  ];
+  const isPackage = (target: string): boolean => /^(@?wxt|vitest)/.test(target);
+
+  /** `import` lines for all targets, as the file would have to write them. */
+  const importLines = (file: string, targets: string[]): string[] =>
+    targets.map((target) => {
+      const path = posix.relative(posix.dirname(file), target);
+      return `import '${isPackage(target) ? target : path.startsWith('.') ? path : `./${path}`}';`;
+    });
+
+  test.each(Object.entries(MAY_IMPORT))('%s may import only %j', async (file, allowed) => {
+    const forbidden = TARGETS.filter((target) => !allowed.includes(target));
+    expect(await linesFound('layers/imports', file, importLines(file, TARGETS))).toEqual(
+      importLines(file, forbidden),
+    );
   });
 
-  test.each([
-    ['core → core', CORE, './ports.ts'],
-    ['sites → core', 'src/sites/index.ts', '../core/site.ts'],
-    ['domain → domain', DOMAIN, './models.ts'],
-    ['menu driver → actuator', MENU_DRIVER, './actuator.ts'],
-    ['toolbar → actuator', 'src/core/toolbar/toolbar.ts', '../page-actions/actuator.ts'],
-    ['adapter → menu driver', ADAPTER, '../../../core/page-actions/menu-driver.ts'],
-    ['adapter → domain', ADAPTER, '../domain/models.ts'],
-    ['features → page', FEATURE, '../../adapter/page.ts'],
-    ['features → domain', FEATURE, '../../domain/models.ts'],
-    ['site options → settings', SITE_OPTIONS, '../features/some-feature/settings.ts'],
-    ['options page → settings', OPTIONS_PAGE, '../../sites/claude/features/some-feature/settings.ts'],
-    ['options page → platform', OPTIONS_PAGE, '../../platform/storage.ts'],
-    ['site options → ui', SITE_OPTIONS, '../../../ui/dom.ts'],
-    ['platform → wxt', 'src/platform/storage.ts', 'wxt/browser'],
-  ])('allowed: %s', async (_name, filePath, target) => {
-    expect(await brokenRules(filePath, `export * from '${target}';`)).toEqual([]);
+  test.each(['core/runtime.test.ts', 'sites/claude/fixtures/fake-claude.ts'])(
+    '%s may import anything',
+    async (file) => {
+      expect(await linesFound('layers/imports', file, importLines(file, TARGETS))).toEqual([]);
+    },
+  );
+
+  test('sees every kind of import', async () => {
+    const lines = [
+      "import '../info.ts';",
+      "import { a } from '../info.ts';",
+      "import type { B } from '../info.ts';",
+      "export * from '../info.ts';",
+      "export { c } from '../info.ts';",
+      "export type { D } from '../info.ts';",
+      "export type E = import('../info.ts').E;",
+    ];
+    expect(await linesFound('layers/imports', claude.domain, lines)).toEqual(lines);
   });
 });

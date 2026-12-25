@@ -1,4 +1,10 @@
 {
+  "chunks/options-[hash].js": {
+    ".value =": {
+      "count": 1,
+      "why": "The settings page fills in its own form fields. Lint allows that in our own pages only."
+    }
+  },
   "content-scripts/claude.js": {
     ".click(": {
       "count": 1,

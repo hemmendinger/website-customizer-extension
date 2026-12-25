@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { blankComments } from '../lib/blank-comments.ts';
+import { Linter } from 'eslint';
 import { BROWSERS, buildFolder, filesIn, type Browser } from '../lib/builds.ts';
 import { readJson, writeJson } from '../lib/json.ts';
+import { FORBIDDEN } from './forbidden.ts';
 
 /**
  * A second line of defence behind lint. Lint sees only our source; this looks at what actually ships,
@@ -11,34 +12,10 @@ import { readJson, writeJson } from '../lib/json.ts';
 
 const BASELINE_FILE = join(import.meta.dirname, 'bundle-baseline.json');
 
-/** Calls that act on a page, use the network or run text as code. */
-const PATTERNS = [
-  '.click(',
-  '.dispatchEvent(',
-  '.submit(',
-  '.requestSubmit(',
-  '.focus(',
-  '.blur(',
-  '.execCommand(',
-  'fetch(',
-  'XMLHttpRequest',
-  'WebSocket',
-  'EventSource',
-  'WebTransport',
-  'sendBeacon',
-  'eval(',
-  'new Function(',
-  'innerHTML',
-  'outerHTML',
-  'insertAdjacentHTML',
-  'document.write',
-  'postMessage(',
-  'import(',
-].map((name) => {
-  // Also finds `el.click ()` and `el.click?.()`, but not `prefetch(`.
-  const source = name.replace('.', String.raw`\.`).replace('(', String.raw`\s*(?:\?\.\s*)?\(`);
-  return { name, regex: new RegExp(/^\w/.test(name) ? String.raw`\b${source}` : source, 'g') };
-});
+const linter = new Linter();
+const RULES: Linter.RulesRecord = {
+  'no-restricted-syntax': ['error', ...FORBIDDEN.map(({ name, selector }) => ({ selector, message: name }))],
+};
 
 export interface Match {
   pattern: string;
@@ -57,19 +34,15 @@ type Count = number | Record<Browser, number>;
 /** File → pattern → how often it occurs and why that is fine. */
 export type Baseline = Record<string, Record<string, { count: Count; why: string }>>;
 
-export function scan(code: string): Match[] {
+export function scan(file: string, code: string): Match[] {
   const lines = code.split('\n');
-  return blankComments(code)
-    .split('\n')
-    .flatMap((text, index) =>
-      PATTERNS.flatMap(({ name, regex }) =>
-        Array.from(text.matchAll(regex), () => ({
-          pattern: name,
-          line: index + 1,
-          source: (lines[index] ?? '').trim(),
-        })),
-      ),
-    );
+  // A package may bring comments that switch ESLint off. They do not count here.
+  const messages = linter.verify(code, { rules: RULES }, { allowInlineConfig: false });
+  return messages.map(({ fatal, line, message }) => {
+    // Not a match like the others, because `--update` must never accept a file that was not read.
+    if (fatal) throw new Error(`${file}:${line} cannot be checked. ${message}`);
+    return { pattern: message, line, source: (lines[line - 1] ?? '').trim() };
+  });
 }
 
 /** Chunk names contain a hash of their content, which would make every change look like a new file. */
@@ -87,7 +60,7 @@ export function baselineFor(found: FoundMatch[], previous: Baseline): Baseline {
   const files = new Set(found.map(({ file }) => stableName(file)));
   for (const file of [...files].sort()) {
     const entries: Baseline[string] = {};
-    for (const { name: pattern } of PATTERNS) {
+    for (const { name: pattern } of FORBIDDEN) {
       const matches = matchesOf(found, file, pattern);
       if (matches.length === 0) continue;
       const chrome = matches.filter(({ browser }) => browser === 'chrome').length;
@@ -141,13 +114,10 @@ export async function checkBundles(update: boolean): Promise<string[]> {
   const found = BROWSERS.flatMap((browser) =>
     filesIn(buildFolder(browser))
       .filter((file) => file.endsWith('.js'))
-      .flatMap((file) =>
-        scan(readFileSync(join(buildFolder(browser), file), 'utf8')).map((match) => ({
-          ...match,
-          browser,
-          file,
-        })),
-      ),
+      .flatMap((file) => {
+        const path = join(buildFolder(browser), file);
+        return scan(path, readFileSync(path, 'utf8')).map((match) => ({ ...match, browser, file }));
+      }),
   );
   const baseline = existsSync(BASELINE_FILE) ? (readJson(BASELINE_FILE) as Baseline) : {};
   if (!update) return compare(found, baseline);
