@@ -13,6 +13,12 @@ const MODEL_ROW = '[role="menuitemradio"][data-model-id]';
 const EFFORT_ROW = '[role="menuitemradio"][data-effort-id]';
 const SUBMENU_ROW = '[role="menuitem"][aria-haspopup="menu"]';
 
+/**
+ * What is drawn for an open menu: the menu, and the elements that claude.ai's menu library, Base UI, puts around
+ * it. A dialog would have a "portal" as well, and the menu's could be inside that one.
+ */
+export const MENU_PARTS = '[data-base-ui-portal] :is([role="menu"], :has([role="menu"]))';
+
 /** A radio row of the menu: a model or an effort level. */
 export interface Row {
   readonly element: HTMLElement;

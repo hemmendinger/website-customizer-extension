@@ -7,7 +7,7 @@ import { PAGE_THAT_NEVER_COMES } from './site.ts';
 
 /**
  * What a user does, written once for all browsers. Every step starts with a freshly loaded page, so a step that
- * fails does not take the next ones with it. Only the settings made in step 2 stay.
+ * fails does not take the next ones with it.
  */
 
 export interface Scene {
@@ -33,26 +33,32 @@ function step(title: string, run: Step['run']): Step {
 }
 
 export const STEPS: readonly Step[] = [
-  step('shows the toolbar, with its styles, without resizing the message box', async ({ claude }) => {
-    const { buttons, boxSize, boxSizeAtStart, isInPlace } = await claude.state();
-    assert.deepEqual(names(buttons), ['Set up models', ...ARROWS]);
-    assert.deepEqual(new Set(buttons.map(({ height }) => height)), new Set([28]), 'Height of the buttons');
-    assert.ok(isInPlace, 'The toolbar is right behind the model button');
-    assert.equal(boxSize, boxSizeAtStart, 'Size of the message box');
-  }),
-  step('sets up a button for each model without choosing one', async ({ claude, takePictures }) => {
-    await claude.click('Set up models');
-    const { buttons, done, selection } = await claude.until(
-      'the model buttons are there and the menus are closed',
-      (now) => now.buttons.length === MODELS.length + ARROWS.length && now.menus === 0,
-    );
-    assert.deepEqual(names(buttons), [...MODELS, ...ARROWS]);
-    assert.deepEqual(names(buttons.filter(({ isPressed }) => isPressed)), ['Opus 5.6']);
-    assert.deepEqual(done, []);
-    assert.equal(selection, 'Opus 5.6 Medium');
-    // For a picture as in everyday use, and to move the mouse off the toolbar.
-    await claude.write();
-    await takePictures(claude.page, 'claude');
+  step(
+    'shows a button for each model, without resizing the message box',
+    async ({ claude, takePictures }) => {
+      const { buttons, boxSize, boxSizeAtStart, isInPlace, seen } = await claude.state();
+      assert.deepEqual(names(buttons), [...MODELS, ...ARROWS]);
+      assert.deepEqual(names(buttons.filter(({ isPressed }) => isPressed)), ['Opus 5.6']);
+      assert.deepEqual(new Set(buttons.map(({ height }) => height)), new Set([28]), 'Height of the buttons');
+      assert.ok(isInPlace, 'The toolbar is right behind the model button');
+      assert.equal(boxSize, boxSizeAtStart, 'Size of the message box');
+      assert.deepEqual(seen, [], 'What the page saw of it');
+      // For a picture as in everyday use.
+      await claude.write();
+      await takePictures(claude.page, 'claude');
+    },
+  ),
+  step('looks the same whatever rules the page has for its buttons', async ({ claude }) => {
+    const readStyles = async () => (await claude.page.evaluate('toolbarStyles()')) as string[];
+    const before = new Set(await readStyles());
+    assert.ok(before.size > 1000, 'There is something to compare');
+    await claude.page.evaluate(`(() => {
+      const [sheet] = document.styleSheets;
+      const rules = 'all: initial !important; display: block !important; margin: 5px !important; border: 5px solid red !important; font-size: 40px !important; pointer-events: none !important';
+      sheet.insertRule('button:not([data-testid]), website-customizer-toolbar { ' + rules + ' }', sheet.cssRules.length);
+    })()`);
+    const changed = (await readStyles()).filter((line) => !before.has(line));
+    assert.deepEqual(changed, []);
   }),
   step("gives way to the page's own controls when there is little room", async ({ claude }) => {
     const { boxSizeAtStart, modelButtonSize } = await claude.state();
@@ -83,6 +89,35 @@ export const STEPS: readonly Step[] = [
     assert.deepEqual(names(now.buttons.filter(({ isPressed }) => isPressed)), ['Sonnet 5.6']);
     assert.deepEqual(now.done, ['model Sonnet 5.6']);
     claude.assertMessageIsUntouched(now);
+  }),
+  step('finds a model that the menu lists only a moment later', async ({ claude }) => {
+    await claude.page.evaluate('void (fake.moods.incompleteMs = 300)');
+    await claude.write();
+    await claude.click('Sonnet 5.6');
+    const now = await claude.until(
+      'Sonnet 5.6 is selected and the focus is back',
+      (state) => state.selection === 'Sonnet 5.6 Medium' && isBackIn('message box', state),
+    );
+    assert.deepEqual(now.done, ['model Sonnet 5.6']);
+    claude.assertMessageIsUntouched(now);
+  }),
+  step("uses the page's menu without showing it", async ({ claude }) => {
+    await claude.page.evaluate('void (fake.moods.fadingMs = 200)');
+    await claude.write();
+    await claude.click('Sonnet 5.6');
+    await claude.until(
+      'Sonnet 5.6 is selected and the focus is back',
+      (state) => state.selection === 'Sonnet 5.6 Medium' && isBackIn('message box', state),
+    );
+    await claude.click('Raise effort');
+    const now = await claude.until(
+      'the effort is one level higher',
+      (state) => state.selection === 'Sonnet 5.6 High' && isBackIn('message box', state),
+    );
+    assert.equal(now.framesWithMenu, 0, 'Frames in which a menu could be seen');
+    // Whoever opens it by hand still sees it.
+    await claude.clickOnPage('fake.modelButton()');
+    await claude.until('the menu is in sight', ({ framesWithMenu }) => framesWithMenu > 0);
   }),
   step('takes quick clicks on an arrow one by one, and stays under the mouse', async ({ claude }) => {
     await claude.write();
@@ -322,7 +357,8 @@ async function letMenusCoverThePage({ page }: ClaudeTab): Promise<void> {
   await page.evaluate('void (fake.moods.fadingMs = 300)');
   await page.evaluate(`(() => {
     const [sheet] = document.styleSheets;
-    sheet.insertRule("[role='menu'] { inset: 0; display: grid }", sheet.cssRules.length);
+    sheet.insertRule(".menu-box { inset: 0 }", sheet.cssRules.length);
+    sheet.insertRule(".menu-box, [role='menu'] { display: grid }", sheet.cssRules.length);
   })()`);
 }
 

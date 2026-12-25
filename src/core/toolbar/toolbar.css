@@ -1,19 +1,18 @@
 /*
  * The toolbar takes its text colour and font from the page around it, so it follows the site's light and dark
- * themes by itself. `!important` on the host keeps the page's own style rules from pulling it apart.
+ * themes by itself. Nothing else gets in: the page's rules do not reach into a shadow root, and against `!important`
+ * in here they have no chance on the host either.
  *
  * It must never push the page's own controls aside. So it asks for its full width but is content with none (the
  * grid column), and in the page's row it gives way before anything else does (the shrink factor).
  */
 :host {
+  all: unset !important;
   display: inline-grid !important;
   grid-template-columns: minmax(0, max-content) !important;
   flex: 0 1000000 auto !important;
   align-items: center !important;
   min-width: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  position: static !important;
   visibility: visible !important;
 }
 
@@ -30,8 +29,8 @@
 }
 
 /*
- * Four models and two arrows have to fit into about 350 px on claude.ai, so everything is a little smaller than
- * the page's own controls.
+ * Four models and two arrows have to fit into 338 px on claude.ai when "Sonnet 5.6 Medium" is selected. They need
+ * 336 px, because everything is a little smaller than the page's own controls.
  */
 .buttons {
   display: flex;
@@ -59,7 +58,7 @@ button {
   justify-content: center;
   min-width: 24px;
   height: 28px;
-  padding: 0 6px;
+  padding: 0 5px;
   border-radius: 8px;
   white-space: nowrap;
   opacity: 0.8;
@@ -89,10 +88,6 @@ button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
   opacity: 1;
-}
-
-button:has(svg) {
-  padding: 0 5px;
 }
 
 svg {

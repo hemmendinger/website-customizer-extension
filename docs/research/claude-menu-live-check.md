@@ -51,6 +51,8 @@ form > fieldset[data-cds="ChatComposer"]
   below the selector (`data-side="bottom"`, `data-align="end"`).
 - **Library:** Base UI, going by ids such as `base-ui-_r_1r_` and the portal's `data-base-ui-portal`. Its
   documentation tells what is likely where this record says nothing.
+- **Around it:** `div#portal-root > div[data-base-ui-portal] > div[data-cds-portal] >
+  div[role="presentation"][data-side] > [role="menu"]`.
 - **Model rows:** `[role="menuitemradio"][data-model-id="claude-opus-5-6"]`, `aria-checked`. The name is the
   first text in the row; a description may follow.
 - **Submenu rows:** `[role="menuitem"][aria-haspopup="menu"]`, told apart by their text: "Effort …" and
@@ -58,6 +60,12 @@ form > fieldset[data-cds="ChatComposer"]
 - **Effort rows:** `[role="menuitemradio"][data-effort-id]` with `low`, `medium`, `high`, `xhigh` (shown as
   "Extra") and `max`, in that order.
 - **Theme:** `html[data-mode="light"]`. The toolbar row passes its text colour and font on to children.
+
+## The models
+
+- **Main list:** Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5.
+- **"More models":** Fable 5.1, Fable 5, Opus 5.5, Opus 5, Opus 4.8, Opus 4.7, Opus 4.6, Opus 3, Sonnet 5.5,
+  Sonnet 5.
 
 ## Differences between models
 
@@ -86,10 +94,33 @@ the message box focused and with nothing focused. These were script-sent key eve
 does, not what the browser or Windows does. For that, see
 [key-check-published-shortcuts.md](key-check-published-shortcuts.md).
 
+## Later observations
+
+**2026-12-25, Firefox 162, seen by the extension's owner with version 0.1.0.** The toolbar appeared, and its setup step opened and
+read the menu. But it made one button only, for Opus 5.6, the model that was selected. It made one for each family in
+the main list, so that list had only one family at that moment. Not known is why. It could be that
+
+- the other models were under "More models",
+- they came a moment later, or
+- they were not offered in that place, or their rows look different there.
+
+The first two work since version 0.2.0. In the third case the toolbar now says which models it has found.
+
+**2026-12-25, Chrome 159, a new empty chat, looked at only.** Do claude.ai's rules for buttons get at ours? To find
+out, a copy of the toolbar was put behind the model button and taken away again before the page was drawn.
+
+- Only text styles arrive, by inheritance: colour, font, weight (435), line height and the like. None of the page's
+  rules for buttons does.
+- None of the elements around the model button handles the mouse or keys, going by React's own records. Only the form
+  has a handler, for `submit`. Listeners on the whole document could not be seen this way.
+- The free width of the row is 351 px with "Opus 5.6 Medium" selected and 11 px less with "Sonnet 5.6 Medium". Four
+  models and two arrows needed 344 px. Since version 0.2.0 it should be 336 px, by calculation. With a longer name on
+  the permission-mode button, the first model may be cut off.
+
 ## Not checked
 
 - An existing chat, a project page, or a reply being written.
-- Firefox.
+- Firefox. See above for what was seen there later.
 - Motion switched on. The menu may then stay in the page for a moment while it fades out, so the code goes by
   `aria-expanded`, not by whether the menu is still there.
 - The cursor's position in a message that already has text.

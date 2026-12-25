@@ -2,16 +2,19 @@
  * A stand-in for claude.ai's message box and model menu. It is written by hand and contains nothing copied from
  * a real page. Its markup and behaviour follow docs/research/claude-menu-live-check.md, traps included:
  *
- * - A row that opens a submenu ignores clicks until one frame after its menu has appeared. Clicking it again
- *   closes the submenu. Resting the mouse pointer on it opens the submenu as well.
+ * - A row that opens a submenu ignores clicks until one frame after it has appeared. Clicking it again closes the
+ *   submenu. Resting the mouse pointer on it opens the submenu as well.
  * - Picking a row closes the menu, moves the focus to the model button and changes the label a little later.
  * - At Max the label goes on after the level. Some models have no "Extra", some no levels at all.
+ * - Each menu is wrapped in two more elements.
  *
  * Where we do not know what the real page does, it does what is hardest for us:
  *
  * - While a menu is open, an invisible layer lies over the whole page. That is the default of Base UI, the library
  *   that the real menu is made with.
  * - Anything that the mouse does outside the menu closes it.
+ * - All other rows ignore clicks in their first frame as well.
+ * - The visible box of a menu belongs to one of the elements around it.
  * - Any Enter or click that reaches the form is recorded, and Enter sends the message no matter where in the form
  *   it comes from.
  *
@@ -33,6 +36,8 @@ export interface FakeMoods {
   openingMs: number;
   /** How long a closed menu stays to fade out. The focus moves only when it is gone. */
   fadingMs: number;
+  /** How long the main list has no model but the current one. */
+  incompleteMs: number;
   labelNeverChanges: boolean;
   hasNoEffortRow: boolean;
   marksNoCurrentLevel: boolean;
@@ -80,6 +85,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
   const moods: FakeMoods = {
     openingMs: 5,
     fadingMs: 0,
+    incompleteMs: 0,
     labelNeverChanges: false,
     hasNoEffortRow: false,
     marksNoCurrentLevel: false,
@@ -185,21 +191,27 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
   const menus: Open[] = [];
   const layer = make('div', { class: 'layer', role: 'presentation' });
 
-  const open = (control: HTMLElement, rows: (isReady: () => boolean) => HTMLElement[]) => {
+  /** Rows that have been there for a frame. */
+  const ready = new WeakSet<HTMLElement>();
+  const fill = (menu: HTMLElement, rows: readonly HTMLElement[]) => {
+    menu.replaceChildren(...rows);
+    requestAnimationFrame(() => rows.forEach((row) => ready.add(row)));
+  };
+
+  const open = (control: HTMLElement, rows: (menu: HTMLElement) => readonly HTMLElement[]) => {
     if (moods.openingMs === Infinity) return;
     setTimeout(() => {
       if (!control.isConnected || control.getAttribute('aria-expanded') === 'true') return;
-      let isReady = false;
       const id = `menu-${nextId++}`;
       const menu = make('div', { role: 'menu', id, tabindex: '-1', 'aria-labelledby': control.id });
-      menu.append(...rows(() => isReady));
+      fill(menu, rows(menu));
       if (menus.length === 0) portal.append(layer);
-      portal.append(menu);
+      const box = make('div', { class: 'menu-box', role: 'presentation' }, menu);
+      portal.append(make('div', { 'data-base-ui-portal': '' }, box));
       control.setAttribute('aria-expanded', 'true');
       control.setAttribute('aria-controls', id);
       menus.push({ menu, control });
       menu.focus();
-      requestAnimationFrame(() => (isReady = true));
     }, moods.openingMs);
   };
 
@@ -210,7 +222,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
     last.control.setAttribute('aria-expanded', 'false');
     last.control.removeAttribute('aria-controls');
     const disappear = () => {
-      last.menu.remove();
+      last.menu.closest('[data-base-ui-portal]')?.remove();
       last.control.focus();
     };
     if (moods.fadingMs === 0) disappear();
@@ -230,18 +242,18 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
   };
 
   const openRoot = () =>
-    open(button, (isReady) => {
+    open(button, (menu) => {
       const rows = models.filter(({ place }) => place === 'main').map(modelRow);
       const effort = effortOf.get(current.name) ?? null;
       if (effort !== null && !moods.hasNoEffortRow) {
-        rows.push(submenuRow('Effort', effort, isReady, effortRows));
+        rows.push(submenuRow('Effort', effort, effortRows));
       }
       rows.push(
-        submenuRow('More models', '', isReady, () =>
-          models.filter(({ place }) => place === 'more').map(modelRow),
-        ),
+        submenuRow('More models', '', () => models.filter(({ place }) => place === 'more').map(modelRow)),
       );
-      return rows;
+      if (moods.incompleteMs === 0) return rows;
+      setTimeout(() => fill(menu, rows), moods.incompleteMs);
+      return rows.filter((row) => row.getAttribute('aria-checked') !== 'false');
     });
 
   const modelRow = (model: FakeModel) =>
@@ -278,7 +290,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
     return rows;
   };
 
-  const submenuRow = (name: string, value: string, isReady: () => boolean, rows: () => HTMLElement[]) => {
+  const submenuRow = (name: string, value: string, rows: () => HTMLElement[]) => {
     const row = make(
       'div',
       {
@@ -293,10 +305,10 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
     );
     row.addEventListener('click', () => {
       if (menus.at(-1)?.control === row) closeLast();
-      else if (isReady()) open(row, rows);
+      else if (ready.has(row)) open(row, rows);
     });
     row.addEventListener('pointerenter', () => {
-      if (menus.at(-1)?.control !== row && isReady()) open(row, rows);
+      if (menus.at(-1)?.control !== row && ready.has(row)) open(row, rows);
     });
     return row;
   };
@@ -316,7 +328,9 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
       make('span', {}, description),
     );
     if (isDisabled) row.setAttribute('aria-disabled', 'true');
-    else row.addEventListener('click', onClick);
+    row.addEventListener('click', () => {
+      if (!isDisabled && ready.has(row)) onClick();
+    });
     return row;
   };
 

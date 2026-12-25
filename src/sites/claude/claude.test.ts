@@ -52,9 +52,12 @@ async function start({
   fake.editor.focus();
 }
 
-const known = FAKE_MODELS.map(({ name, place }) => ({ name, place }));
-const buttons = (...families: string[]) => families.map((family) => ({ follow: 'newest', family }));
-const READY = { known, buttons: buttons('Fable', 'Opus', 'Sonnet', 'Haiku'), showVersions: true };
+const only = (name: string) => ({ choices: [{ follow: 'exact', name }] });
+/** Opus 5.7 has come out. */
+const NEWER_MODELS: readonly FakeModel[] = [
+  { name: 'Opus 5.7', place: 'main', levels: ['Medium'] },
+  ...FAKE_MODELS,
+];
 
 const hosts = () => document.querySelectorAll(TOOLBAR_TAG);
 const shown = () => [...(hosts()[0]?.shadowRoot?.querySelectorAll('button') ?? [])];
@@ -104,49 +107,31 @@ test('runs on pages that may have a message box, and not on those about the acco
   expect(otherPages.filter(isActiveOn)).toEqual(otherPages);
 });
 
-describe('setting up', () => {
-  test('one click reads both lists, changes nothing on the site and adds a button per model', async () => {
+describe('at first', () => {
+  test('there is a button for each model, and nothing happens on the page', async () => {
     await start();
-    expect(names()).toEqual(['Set up models', 'Lower effort', 'Raise effort']);
-    click('Set up models');
-    await eventually(() => expect(names()).toEqual([...MAIN, 'Lower effort', 'Raise effort']));
+    expect(names()).toEqual([...MAIN, 'Lower effort', 'Raise effort']);
     expect(pressed()).toEqual(['Opus 5.6']);
-    await idle();
-    expect(fake.done).toEqual([]);
-    expect(await storedOptions(modelButtonsInfo.id)).toEqual(READY);
-  });
-
-  test('works with the keyboard as well, and the focus moves on to the new buttons', async () => {
-    await start();
-    find('Set up models').focus();
-    // What the browser makes of Enter.
-    find('Set up models').click();
-    await eventually(() => expect(names()).toContain('Fable 5.2'));
-    await idle();
-    expect(hosts()[0]?.shadowRoot?.activeElement).toBe(find('Fable 5.2'));
-  });
-
-  test('keeps a list that another tab has stored in the meantime', async () => {
-    await start();
-    click('Set up models');
-    await eventually(() => expect(fake.openMenus).toBe(2));
-    // The news of it has not arrived here yet.
-    storage.entries.set(`options:${modelButtonsInfo.id}`, { ...READY, buttons: buttons('Opus') });
-    await idle();
-    expect(await storedOptions(modelButtonsInfo.id)).toMatchObject({ buttons: buttons('Opus') });
-  });
-
-  test('nothing is read from the menu before that click', async () => {
-    await start();
     await idle();
     expect(fake.seen).toEqual([]);
     expect(storage.entries.size).toBe(0);
+  });
+
+  test('the buttons that version 0.1.0 has stored do not count', async () => {
+    await start({
+      stored: {
+        known: [{ name: 'Opus 5.6', place: 'main' }],
+        buttons: [{ follow: 'newest', family: 'Opus' }],
+        showVersions: true,
+      },
+    });
+    expect(names()).toEqual([...MAIN, 'Lower effort', 'Raise effort']);
   });
 });
 
 describe('model buttons', () => {
   test('one click switches the model and the user can go on typing', async () => {
-    await start({ stored: READY });
+    await start();
     click('Sonnet 5.6');
     await eventually(() => expect(pressed()).toEqual(['Sonnet 5.6']));
     await idle();
@@ -156,69 +141,138 @@ describe('model buttons', () => {
     expect(fake.sentMessages).toBe(0);
   });
 
-  test('the button of the current model does nothing', async () => {
-    await start({ stored: READY });
+  test('the button of the current model does not even open the menu', async () => {
+    await start();
     click('Opus 5.6');
     await idle();
-    expect(fake.done).toEqual([]);
+    expect(fake.seen).toEqual([]);
     expect(message()).toBe('');
   });
 
+  test('but it counts while the change to another model is under way', async () => {
+    await start();
+    click('Sonnet 5.6');
+    click('Opus 5.6');
+    await eventually(() => expect(fake.done).toEqual(['model Sonnet 5.6', 'model Opus 5.6']));
+    await idle();
+    expect(fake.label).toBe('Model: Opus 5.6 Medium');
+  });
+
+  test('the others work as well when the main list has nothing but the current model', async () => {
+    const models = FAKE_MODELS.map((model): FakeModel => {
+      return { ...model, place: model.name === 'Opus 5.6' ? 'main' : 'more' };
+    });
+    await start({ models });
+    click('Sonnet 5.6');
+    await eventually(() => expect(pressed()).toEqual(['Sonnet 5.6']));
+    await idle();
+    expect(names()).toEqual([...MAIN, 'Lower effort', 'Raise effort']);
+    click('Haiku 5.5');
+    await eventually(() => expect(pressed()).toEqual(['Haiku 5.5']));
+    expect(fake.done).toEqual(['model Sonnet 5.6', 'model Haiku 5.5']);
+  });
+
   test('finds a pinned version under "More models"', async () => {
-    await start({ stored: { ...READY, buttons: [{ follow: 'exact', name: 'Opus 5.5' }] } });
+    await start({ stored: only('Opus 5.5') });
     expect(names()).toEqual(['Opus 5.5', 'Lower effort', 'Raise effort']);
     click('Opus 5.5');
     await eventually(() => expect(pressed()).toEqual(['Opus 5.5']));
     expect(fake.done).toEqual(['model Opus 5.5']);
   });
 
-  test('follows a new version and remembers its name', async () => {
-    const models = [{ name: 'Opus 5.7', place: 'main', levels: ['Medium'] } as const, ...FAKE_MODELS];
-    await start({ models, stored: { ...READY, buttons: buttons('Opus') } });
-    expect(names()).toContain('Opus 5.6');
-    click('Opus 5.6');
+  test('any click finds out about a new version', async () => {
+    await start({ models: NEWER_MODELS });
+    click('Haiku 5.5');
+    await eventually(() => expect(names()).toContain('Opus 5.7'));
+    expect(names()).not.toContain('Opus 5.6');
+    click('Opus 5.7');
     await eventually(() => expect(pressed()).toEqual(['Opus 5.7']));
-    expect(fake.done).toEqual(['model Opus 5.7']);
+    expect(fake.done).toEqual(['model Haiku 5.5', 'model Opus 5.7']);
+    // The settings page can still offer the old one.
+    expect(await storedOptions(modelButtonsInfo.id)).toMatchObject({
+      models: expect.arrayContaining(['Opus 5.7', 'Opus 5.6']) as unknown,
+    });
   });
 
   test('a second click is not lost when the first one has found a new version', async () => {
-    const models = [{ name: 'Opus 5.7', place: 'main', levels: ['Medium'] } as const, ...FAKE_MODELS];
-    await start({ models, stored: READY });
-    click('Opus 5.6');
+    await start({ models: NEWER_MODELS });
+    click('Sonnet 5.6');
     click('Haiku 5.5');
     await eventually(() => expect(pressed()).toEqual(['Haiku 5.5']));
-    expect(fake.done).toEqual(['model Opus 5.7', 'model Haiku 5.5']);
+    expect(fake.done).toEqual(['model Sonnet 5.6', 'model Haiku 5.5']);
     // The news is stored after the last one.
     await eventually(() => expect(names()).toContain('Opus 5.7'));
   });
 
   test('can leave out the version numbers', async () => {
-    await start({ stored: { ...READY, showVersions: false } });
+    await start({ stored: { showVersions: false } });
     expect(names()).toEqual(['Fable', 'Opus', 'Sonnet', 'Haiku', 'Lower effort', 'Raise effort']);
     expect(pressed()).toEqual(['Opus']);
   });
 
   test('says so when a model is not on offer, and stays on', async () => {
-    await start({ stored: { ...READY, buttons: [{ follow: 'exact', name: 'Opus 2' }] } });
+    await start({ stored: only('Opus 2') });
     for (let i = 0; i < 4; i++) {
       click('Opus 2');
       await idle();
     }
-    expect(message()).toBe('claude.ai does not list this model.');
+    expect(message()).toBe('claude.ai does not offer Opus 2 right now.');
     expect(fake.done).toEqual([]);
     expect(health(modelButtonsInfo.id)?.state).toBe('ok');
   });
 
+  test('says what there is when that is little', async () => {
+    await start({ models: FAKE_MODELS.filter(({ name }) => name === 'Opus 5.6') });
+    click('Sonnet 5.6');
+    await eventually(() =>
+      expect(message()).toBe('claude.ai does not offer Sonnet 5.6 right now, only Opus 5.6.'),
+    );
+    await idle();
+    // It may be there again the next time.
+    expect(names()).toEqual([...MAIN, 'Lower effort', 'Raise effort']);
+    expect(health(modelButtonsInfo.id)?.state).toBe('ok');
+  });
+
+  describe('with an older version under "More models"', () => {
+    const OLD: FakeModel = { name: 'Sonnet 5.5', place: 'more', levels: ['Medium'] };
+
+    test('waits for the one it shows when the list is not complete at first', async () => {
+      await start({ models: [...FAKE_MODELS, OLD] });
+      fake.moods.incompleteMs = 300;
+      click('Sonnet 5.6');
+      await eventually(() => expect(pressed()).toEqual(['Sonnet 5.6']));
+      expect(fake.done).toEqual(['model Sonnet 5.6']);
+    });
+
+    test('does not choose that one instead when the one it shows is gone', async () => {
+      await start({ models: [...FAKE_MODELS.filter(({ name }) => name !== 'Sonnet 5.6'), OLD] });
+      click('Sonnet 5.6');
+      await eventually(() => expect(message()).toBe('claude.ai does not offer Sonnet 5.6 right now.'));
+      await idle();
+      expect(fake.done).toEqual([]);
+    });
+  });
+
   test('does not click a model that cannot be chosen', async () => {
     const models = FAKE_MODELS.map((model) => ({ ...model, isDisabled: model.name === 'Fable 5.2' }));
-    await start({ models, stored: READY });
+    await start({ models });
     click('Fable 5.2');
-    await eventually(() => expect(message()).toBe('Fable 5.2 cannot be chosen right now.'));
+    await eventually(() => expect(message()).toBe('claude.ai does not offer Fable 5.2 right now.'));
+    await idle();
     expect(fake.done).toEqual([]);
   });
 
+  test('stays with the version there is when a newer one cannot be chosen yet', async () => {
+    const teaser: FakeModel = { name: 'Sonnet 6', place: 'main', levels: [], isDisabled: true };
+    await start({ models: [teaser, ...FAKE_MODELS] });
+    click('Sonnet 5.6');
+    await eventually(() => expect(pressed()).toEqual(['Sonnet 5.6']));
+    await idle();
+    expect(names()).toEqual([...MAIN, 'Lower effort', 'Raise effort']);
+  });
+
   test('quick clicks are carried out one after the other', async () => {
-    await start({ stored: READY });
+    await start();
     click('Sonnet 5.6');
     click('Haiku 5.5');
     await eventually(() => expect(pressed()).toEqual(['Haiku 5.5']));
@@ -226,7 +280,7 @@ describe('model buttons', () => {
   });
 
   test('a click that is still waiting when the feature is turned off does nothing', async () => {
-    await start({ stored: READY });
+    await start();
     click('Sonnet 5.6');
     click('Haiku 5.5');
     await eventually(() => expect(fake.done).toEqual(['model Sonnet 5.6']));
@@ -236,7 +290,7 @@ describe('model buttons', () => {
   });
 
   test('Enter that is pressed right after a click, and held, does not send the message', async () => {
-    await start({ stored: READY });
+    await start();
     click('Sonnet 5.6');
     await eventually(() => expect(fake.openMenus).toBe(1));
     sendKey('keydown', 'Enter');
@@ -255,7 +309,7 @@ describe('model buttons', () => {
 
 describe('effort', () => {
   test('the arrows go one level at a time', async () => {
-    await start({ stored: READY });
+    await start();
     click('Raise effort');
     await eventually(() => expect(fake.label).toBe('Model: Opus 5.6 High'));
     await idle();
@@ -265,7 +319,7 @@ describe('effort', () => {
   });
 
   test('a quick second click does not close the menu that the first one has opened', async () => {
-    await start({ stored: READY });
+    await start();
     click('Raise effort');
     await eventually(() => expect(fake.openMenus).toBe(1));
     click('Raise effort');
@@ -274,7 +328,7 @@ describe('effort', () => {
   });
 
   test('a quick second click counts although the levels have opened right over the arrow', async () => {
-    await start({ stored: READY });
+    await start();
     for (const element of [hosts()[0]!, find('Raise effort')])
       vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 30, 30));
     click('Raise effort');
@@ -285,7 +339,7 @@ describe('effort', () => {
   });
 
   test('the shortcut works while typing, and the page never sees it', async () => {
-    await start({ stored: READY });
+    await start();
     press('ArrowUp');
     await eventually(() => expect(fake.label).toBe('Model: Opus 5.6 High'));
     await idle();
@@ -295,7 +349,7 @@ describe('effort', () => {
   });
 
   test('quick presses are added up', async () => {
-    await start({ stored: READY });
+    await start();
     press('ArrowUp');
     press('ArrowUp');
     press('ArrowUp');
@@ -306,7 +360,7 @@ describe('effort', () => {
   });
 
   test('stops at the top, says so, and then no longer opens the menu for nothing', async () => {
-    await start({ stored: READY });
+    await start();
     for (let i = 0; i < 9; i++) press('ArrowUp');
     await eventually(() => expect(fake.label).toBe('Model: Opus 5.6 Max 4× or more usage'));
     await idle();
@@ -323,7 +377,7 @@ describe('effort', () => {
   });
 
   test('at the top of one model, a press right after the change to another counts for that one', async () => {
-    await start({ stored: READY });
+    await start();
     for (let i = 0; i < 4; i++) press('ArrowUp');
     await eventually(() => expect(isDisabled('Raise effort')).toBe(true));
     await idle();
@@ -334,7 +388,7 @@ describe('effort', () => {
   });
 
   test('can be turned round at the top before the last step is done', async () => {
-    await start({ stored: READY });
+    await start();
     for (let i = 0; i < 4; i++) press('ArrowUp');
     await eventually(() => expect(isDisabled('Raise effort')).toBe(true));
     await idle();
@@ -345,7 +399,7 @@ describe('effort', () => {
   });
 
   test('uses the levels each model has, and never touches "Extended"', async () => {
-    await start({ stored: { ...READY, buttons: [{ follow: 'exact', name: 'Opus 4.6' }] } });
+    await start({ stored: only('Opus 4.6') });
     click('Opus 4.6');
     await eventually(() => expect(fake.label).toBe('Model: Opus 4.6 Medium'));
     press('ArrowUp');
@@ -355,7 +409,7 @@ describe('effort', () => {
   });
 
   test('finds out that a model has no levels, and says so', async () => {
-    await start({ stored: { ...READY, buttons: [{ follow: 'exact', name: 'Opus 3' }] } });
+    await start({ stored: only('Opus 3') });
     click('Opus 3');
     await eventually(() => expect(fake.label).toBe('Model: Opus 3'));
     await idle();
@@ -378,7 +432,7 @@ describe('effort', () => {
     ['alt-page-keys', 'PageUp', 'PageDown', ALT],
   ])('with the shortcut "%s"', async (shortcut, up, down, modifiers) => {
     await createSettings(storage).changeOptions(effortStepperInfo.id, () => ({ shortcut }));
-    await start({ stored: READY });
+    await start();
     sendKey('keydown', up, modifiers);
     await eventually(() => expect(fake.done).toEqual(['effort High']));
     await idle();
@@ -387,7 +441,7 @@ describe('effort', () => {
   });
 
   test('the shortcut can be switched off, also while the page is open', async () => {
-    await start({ stored: READY });
+    await start();
     await createSettings(storage).changeOptions(effortStepperInfo.id, () => ({ shortcut: 'none' }));
     await idle();
     press('ArrowUp');
@@ -399,7 +453,7 @@ describe('effort', () => {
 
 describe('the page', () => {
   test('gets the toolbar back when the site swaps the message box, exactly once', async () => {
-    await start({ stored: READY });
+    await start();
     fake.rebuild();
     await eventually(() => expect(hosts()[0]?.previousElementSibling).toBe(fake.modelButton()));
     expect(hosts()).toHaveLength(1);
@@ -408,7 +462,7 @@ describe('the page', () => {
   });
 
   test('has no toolbar without a message box, and the popup says why', async () => {
-    await start({ stored: READY });
+    await start();
     expect(health(effortStepperInfo.id)).toEqual({ state: 'ok', reason: '' });
     fake.removeMessageBox();
     await eventually(() =>
@@ -421,15 +475,16 @@ describe('the page', () => {
   });
 
   test('follows changes that the user makes in the site’s own menu', async () => {
-    await start({ stored: READY });
+    await start();
     fake.modelButton().click();
     await eventually(() => expect(fake.openMenus).toBe(1));
+    await pause(50);
     document.querySelector<HTMLElement>('[data-model-id="claude-haiku-5-5"]')!.click();
     await eventually(() => expect(pressed()).toEqual(['Haiku 5.5']));
   });
 
   test('loses the toolbar on account pages and gets it back afterwards', async () => {
-    await start({ stored: READY });
+    await start();
     address.goTo('/settings/profile');
     expect(hosts()).toHaveLength(0);
     address.goTo('/chat/1');
@@ -438,7 +493,7 @@ describe('the page', () => {
 
   test('is left alone after it has thrown the toolbar out again and again', async () => {
     silenceWarnings();
-    await start({ stored: READY });
+    await start();
     const hostile = new MutationObserver(() => hosts().forEach((host) => host.remove()));
     hostile.observe(document.body, { childList: true, subtree: true });
     onCleanUp(() => hostile.disconnect());
@@ -451,7 +506,7 @@ describe('the page', () => {
 
 describe('when menus fade out', () => {
   test('the user can still go on typing', async () => {
-    await start({ stored: READY });
+    await start();
     fake.moods.fadingMs = 200;
     click('Sonnet 5.6');
     await eventually(() => expect(pressed()).toEqual(['Sonnet 5.6']));
@@ -466,7 +521,7 @@ describe('when claude.ai no longer behaves as expected', () => {
 
   test('a feature switches itself off after three faults in a row, and leaves the other alone', async () => {
     silenceWarnings();
-    await start({ stored: READY });
+    await start();
     const tryTwice = async () => {
       for (let i = 0; i < 2; i++) {
         click('Sonnet 5.6');
@@ -494,7 +549,7 @@ describe('when claude.ai no longer behaves as expected', () => {
   });
 
   test('it says what is wrong, and changes nothing by guessing', async () => {
-    await start({ stored: READY });
+    await start();
     const problemAfter = async (name: string) => {
       click(name);
       await outcome();
@@ -518,14 +573,14 @@ describe('when claude.ai no longer behaves as expected', () => {
 
   test('a menu without models is a fault', async () => {
     await start({ models: FAKE_MODELS.filter(({ place }) => place === 'more') });
-    click('Set up models');
+    click('Sonnet 5.6');
     await eventually(() => expect(message()).toBe('No models were found in the menu.'));
     expect(storage.entries.size).toBe(0);
   });
 });
 
 test('switching a feature off removes every trace of it', async () => {
-  await start({ stored: READY });
+  await start();
   await createSettings(storage).setEnabled(effortStepperInfo.id, false);
   await eventually(() => expect(names()).toEqual(MAIN));
   press('ArrowUp');

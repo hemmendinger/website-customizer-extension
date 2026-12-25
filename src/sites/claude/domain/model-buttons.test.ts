@@ -1,23 +1,19 @@
 import { describe, expect, test } from 'vitest';
 import {
-  defaultChoices,
   describeButton,
-  type KnownModel,
+  FIRST_CHOICES,
+  FIRST_MODELS,
+  learnModels,
   resolveChoice,
-  updateKnown,
+  resolveShownChoice,
 } from './model-buttons.ts';
 
-const known: readonly KnownModel[] = [
-  { name: 'Opus 5.6', place: 'main' },
-  { name: 'Sonnet 5.6', place: 'main' },
-  { name: 'Opus 5.5', place: 'more' },
-];
+const known = ['Opus 5.6', 'Sonnet 5.6', 'Opus 5.5'];
 
-test('starts with one button for each family in the main list', () => {
-  expect(defaultChoices(known)).toEqual([
-    { follow: 'newest', family: 'Opus' },
-    { follow: 'newest', family: 'Sonnet' },
-  ]);
+test('starts with a button for each family, and knows their versions', () => {
+  const labels = FIRST_CHOICES.map((choice) => describeButton(choice, FIRST_MODELS, true).label);
+  expect(labels).toEqual(['Fable 5.2', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5']);
+  expect(new Set(FIRST_MODELS).size).toBe(FIRST_MODELS.length);
 });
 
 describe('describeButton', () => {
@@ -54,30 +50,32 @@ describe('describeButton', () => {
 });
 
 test('resolveChoice follows a new version, but not for a button that stands for one version', () => {
-  const offered = [{ name: 'Opus 5.7' }, { name: 'Opus 5.6' }];
-  expect(resolveChoice({ follow: 'newest', family: 'Opus' }, offered)).toEqual({ name: 'Opus 5.7' });
-  expect(resolveChoice({ follow: 'exact', name: 'Opus 5.6' }, offered)).toEqual({ name: 'Opus 5.6' });
+  const offered = ['Opus 5.7', 'Opus 5.6'];
+  expect(resolveChoice({ follow: 'newest', family: 'Opus' }, offered)).toBe('Opus 5.7');
+  expect(resolveChoice({ follow: 'exact', name: 'Opus 5.6' }, offered)).toBe('Opus 5.6');
   expect(resolveChoice({ follow: 'exact', name: 'Opus 5.5' }, offered)).toBeUndefined();
 });
 
-describe('updateKnown', () => {
-  test('returns the same list when nothing changed', () => {
-    expect(updateKnown(known, 'main', ['Opus 5.6', 'Sonnet 5.6'])).toBe(known);
-  });
+test('resolveShownChoice takes a newer version than the button shows, but not an older one', () => {
+  const newest = { follow: 'newest', family: 'Opus' } as const;
+  expect(resolveShownChoice(newest, 'Opus 5.6', ['Opus 5.5', 'Opus 5.7'])).toBe('Opus 5.7');
+  expect(resolveShownChoice(newest, 'Opus 5.6', ['Opus 5.5', 'Opus 5.6'])).toBe('Opus 5.6');
+  expect(resolveShownChoice(newest, 'Opus 5.6', ['Opus 5.5'])).toBeUndefined();
+  // It shows no version when none is known.
+  expect(resolveShownChoice(newest, null, ['Opus 5.5'])).toBe('Opus 5.5');
+  expect(resolveShownChoice({ follow: 'exact', name: 'Opus 5.5' }, 'Opus 5.5', known)).toBe('Opus 5.5');
+});
 
-  test('replaces one list and leaves the other alone', () => {
-    expect(updateKnown(known, 'main', ['Opus 5.7', 'Sonnet 5.6'])).toEqual([
-      { name: 'Opus 5.7', place: 'main' },
-      { name: 'Sonnet 5.6', place: 'main' },
-      { name: 'Opus 5.5', place: 'more' },
+describe('learnModels', () => {
+  test('adds what is new, in the order of claude.ai', () => {
+    expect(learnModels(known, ['Opus 5.7', 'Sonnet 5.6', 'Opus 5.6'])).toEqual([
+      ...['Opus 5.7', 'Sonnet 5.6', 'Opus 5.6'],
+      'Opus 5.5',
     ]);
   });
 
-  test('lists a model once when it moves from one list to the other', () => {
-    expect(updateKnown(known, 'more', ['Opus 5.6', 'Opus 5.5'])).toEqual([
-      { name: 'Sonnet 5.6', place: 'main' },
-      { name: 'Opus 5.6', place: 'more' },
-      { name: 'Opus 5.5', place: 'more' },
-    ]);
+  test('forgets nothing when a list is short, and returns the same one', () => {
+    expect(learnModels(known, ['Opus 5.6'])).toBe(known);
+    expect(learnModels(known, [])).toBe(known);
   });
 });

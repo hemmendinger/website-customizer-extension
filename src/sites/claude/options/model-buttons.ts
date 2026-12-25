@@ -9,7 +9,7 @@ import {
   moveChoice,
   removeChoice,
 } from '../domain/button-list.ts';
-import { type ButtonChoice, choiceKey, type KnownModel } from '../domain/model-buttons.ts';
+import { type ButtonChoice, choiceKey } from '../domain/model-buttons.ts';
 import { type ModelButtonsOptions, modelButtonsInfo } from '../features/model-buttons/settings.ts';
 
 type Choices = readonly ButtonChoice[];
@@ -19,9 +19,9 @@ export function createModelButtonsPart(
   signal: AbortSignal,
 ): HTMLElement {
   const editList = (edit: (list: Choices) => Choices) => {
-    options.change((now) => (now.buttons === null ? now : { ...now, buttons: edit(now.buttons) }));
+    options.change((now) => ({ ...now, choices: edit(now.choices) }));
   };
-  const adder = createAdder((choice) => editList((buttons) => addChoice(buttons, choice)));
+  const adder = createAdder((choice) => editList((choices) => addChoice(choices, choice)));
   const list = createList(editList, adder.select);
   const versions = createElement('input', {
     type: 'checkbox',
@@ -31,29 +31,10 @@ export function createModelButtonsPart(
     },
   });
 
-  const beforeSetup = createElement('p', {
-    textContent: 'Open claude.ai and click “Set up models” beside the model menu, then come back here.',
-    // Lets a script, but not the Tab key, move the focus here.
-    tabIndex: -1,
-  });
-  const afterSetup = createElement(
-    'div',
-    {},
-    list.element,
-    adder.element,
-    createElement('label', { className: 'choice' }, versions, 'Show version numbers'),
-    createStartOver(() => options.change((now) => ({ ...now, known: [], buttons: null }))),
-  );
-
-  options.stored.subscribe(({ known, buttons, showVersions }) => {
-    // Asked first, because what is hidden or removed below loses the focus.
-    const hadFocus = afterSetup.contains(document.activeElement);
-    beforeSetup.hidden = buttons !== null;
-    afterSetup.hidden = buttons === null;
-    list.show(buttons ?? [], known);
-    adder.show(choicesToAdd(buttons ?? [], known));
+  options.stored.subscribe(({ models, choices, showVersions }) => {
+    list.show(choices, models);
+    adder.show(choicesToAdd(choices, models));
     versions.checked = showVersions;
-    if (hadFocus && buttons === null) beforeSetup.focus();
   }, signal);
 
   return createElement(
@@ -61,8 +42,13 @@ export function createModelButtonsPart(
     {},
     createElement('h3', { textContent: modelButtonsInfo.title }),
     createElement('p', { textContent: modelButtonsInfo.description }),
-    beforeSetup,
-    afterSetup,
+    list.element,
+    adder.element,
+    createElement('p', {
+      className: 'note',
+      textContent: 'New models show up here after you have used a model button on claude.ai.',
+    }),
+    createElement('label', { className: 'choice' }, versions, 'Show version numbers'),
   );
 }
 
@@ -79,7 +65,7 @@ function createList(editList: (edit: (list: Choices) => Choices) => void, focusW
 
   return {
     element: createElement('div', {}, rows, empty),
-    show(list: Choices, known: readonly KnownModel[]): void {
+    show(list: Choices, known: readonly string[]): void {
       const next = new Map(
         list.map((choice) => {
           const key = choiceKey(choice);
@@ -107,7 +93,7 @@ function createList(editList: (edit: (list: Choices) => Choices) => void, focusW
 }
 
 interface RowState {
-  readonly known: readonly KnownModel[];
+  readonly known: readonly string[];
   readonly isFirst: boolean;
   readonly isLast: boolean;
 }
@@ -173,20 +159,4 @@ function createAdder(add: (choice: ButtonChoice) => void) {
       button.ariaDisabled = String(items.length === 0);
     },
   };
-}
-
-function createStartOver(startOver: () => void): HTMLElement {
-  const id = 'start-over-note';
-  const button = createButton('Start over', startOver);
-  button.setAttribute('aria-describedby', id);
-  return createElement(
-    'div',
-    { className: 'start-over' },
-    button,
-    createElement('p', {
-      id,
-      className: 'note',
-      textContent: 'Clears this list. claude.ai then offers “Set up models” again.',
-    }),
-  );
 }

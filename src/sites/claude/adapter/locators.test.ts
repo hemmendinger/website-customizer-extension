@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { onCleanUp } from '../../../core/fixtures/harness.ts';
 import { type FakeClaude, installFakeClaude } from '../fixtures/fake-claude.ts';
-import { findModelButton, findModelRows, findSubmenuRow, readSelection } from './locators.ts';
+import { findModelButton, findModelRows, findSubmenuRow, MENU_PARTS, readSelection } from './locators.ts';
 
 let fake: FakeClaude;
 beforeEach(() => {
@@ -31,6 +31,22 @@ describe('the model button', () => {
     change(button);
     expect(findModelButton()).toBeNull();
   });
+});
+
+test('the parts of a menu are the menu and what is around it, and nothing else', () => {
+  const page = document.createElement('div');
+  onCleanUp(() => page.remove());
+  page.innerHTML = `
+    <nav id="permanent" role="menu"></nav>
+    <div id="portal of a dialog" data-base-ui-portal>
+      <div id="dialog"><button aria-haspopup="menu">Model</button></div>
+      <div id="portal of the menu" data-base-ui-portal>
+        <div id="box"><div id="menu" role="menu"><div role="menuitem"></div></div></div>
+      </div>
+    </div>`;
+  document.body.append(page);
+  const parts = [...page.querySelectorAll(MENU_PARTS)].map(({ id }) => id);
+  expect(parts).toEqual(['portal of the menu', 'box', 'menu']);
 });
 
 describe('rows', () => {

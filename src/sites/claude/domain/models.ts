@@ -27,19 +27,19 @@ export function compareVersions(a: string | null, b: string | null): number {
   return 0;
 }
 
+/** Whether a model has a lower version than another one of its family. */
+export function isOlder(name: string, other: string): boolean {
+  return compareVersions(parseModelName(name).version, parseModelName(other).version) < 0;
+}
+
 /** The newest model of a family, or `undefined` when none of them belongs to it. */
-export function newestOf<T extends { readonly name: string }>(
-  family: string,
-  models: readonly T[],
-): T | undefined {
-  return models
-    .filter((model) => parseModelName(model.name).family === family)
-    .reduce<T | undefined>((newest, model) => {
-      if (newest === undefined) return model;
-      const isNewer =
-        compareVersions(parseModelName(model.name).version, parseModelName(newest.name).version) > 0;
-      return isNewer ? model : newest;
-    }, undefined);
+export function newestOf(family: string, names: readonly string[]): string | undefined {
+  return names
+    .filter((name) => parseModelName(name).family === family)
+    .reduce<string | undefined>(
+      (newest, name) => (newest === undefined || isOlder(newest, name) ? name : newest),
+      undefined,
+    );
 }
 
 function toParts(version: string | null): number[] {

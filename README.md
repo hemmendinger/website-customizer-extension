@@ -12,8 +12,8 @@ browser.
 - **Effort arrows.** Two arrows and a keyboard shortcut (`Alt+Shift+↑` / `Alt+Shift+↓`) raise and lower the
   effort level.
 
-It clicks claude.ai's own model menu for you, so the menu flashes open for a moment. It never sends a message,
-reads your chats or uses the network.
+It uses claude.ai's own model menu for you, out of your sight. It never sends a message, reads your chats or uses
+the network.
 
 ## Install
 
@@ -33,7 +33,8 @@ This checks everything, builds both extensions and puts them into `release/`. Th
 - **Firefox:** open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and choose
   `release/firefox/manifest.json`. Firefox forgets it when it closes.
 
-Open claude.ai and click **Set up models** next to the model menu. The settings are behind the extension's icon.
+Open claude.ai: the buttons are next to the model menu. To choose other models, open the settings behind the
+extension's icon.
 
 **After an update:** run `npm run release -- --yes` again, reload the extension in the browser, then reload the
 claude.ai tabs that are open.

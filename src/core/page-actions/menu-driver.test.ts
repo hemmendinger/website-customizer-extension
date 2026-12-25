@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { MENU_PARTS } from '../../sites/claude/adapter/locators.ts';
 import { type FakeClaude, installFakeClaude } from '../../sites/claude/fixtures/fake-claude.ts';
 import {
   clickWithMouse,
@@ -22,7 +23,7 @@ beforeEach(() => {
   env = startInput();
   fake = installFakeClaude();
   onCleanUp(() => fake.remove());
-  driver = createMenuDriver(env);
+  driver = createMenuDriver({ ...env, menuParts: MENU_PARTS });
   fake.editor.focus();
 });
 
@@ -55,6 +56,39 @@ test('waits until a submenu is ready for clicks', async () => {
   expect(fake.done).toEqual(['effort High']);
 });
 
+describe('waits for a row that is not there yet', () => {
+  const SONNET = '[data-model-id="claude-sonnet-5-6"]';
+  const find = (menu: MenuSession) => () => menu.root.querySelector<HTMLElement>(SONNET);
+
+  test('until it is ready for clicks', async () => {
+    fake.moods.incompleteMs = 300;
+    await run(async (menu) => {
+      expect(find(menu)()).toBeNull();
+      await menu.pick((await menu.waitFor(find(menu), 1000))!);
+    });
+    expect(fake.done).toEqual(['model Sonnet 5.6']);
+  });
+
+  test('but not for ever', async () => {
+    fake.moods.incompleteMs = 2000;
+    await run(async (menu) => expect(await menu.waitFor(find(menu), 1000)).toBeNull());
+    expect(fake.openMenus).toBe(0);
+  });
+
+  test('and not after the feature behind it has been stopped', async () => {
+    fake.moods.incompleteMs = 2000;
+    const feature = new AbortController();
+    const start = performance.now();
+    const attempt = driver.run(newGesture(env.gestures, feature.signal), fake.modelButton(), (menu) => {
+      setTimeout(() => feature.abort(), 100);
+      return menu.waitFor(find(menu), 3000);
+    });
+    await expect(attempt).rejects.toThrow('was closed');
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(fake.openMenus).toBe(0);
+  });
+});
+
 test('uses a submenu that the mouse pointer has opened already', async () => {
   await run(async (menu) => {
     effortRow(menu.root).dispatchEvent(new MouseEvent('pointerenter'));
@@ -85,6 +119,52 @@ test('sends no key events at all', async () => {
   );
   expect(fake.seen.filter((event) => event.startsWith('key'))).toEqual([]);
   expect(fake.sentMessages).toBe(0);
+});
+
+describe('keeps the menu out of sight', () => {
+  /** How many menus could be seen right now, going by the box around each. */
+  const menusInSight = () => {
+    const boxes = [...document.querySelectorAll('.menu-box')];
+    return boxes.filter((box) => getComputedStyle(box).opacity !== '0').length;
+  };
+  /** The site's button, clicked by the user. */
+  const openByHand = async () => {
+    fake.modelButton().click();
+    await eventually(() => expect(fake.openMenus).toBe(1));
+  };
+
+  test('until it has gone, but not when the user opens it', async () => {
+    fake.moods.fadingMs = 200;
+    let isFading = false;
+    await run(async (menu) => {
+      const submenu = await menu.openSubmenu(effortRow(menu.root));
+      expect([fake.openMenus, menusInSight()]).toEqual([2, 0]);
+      await menu.pick(row(submenu, '[data-effort-id="high"]'));
+      isFading = submenu.isConnected && fake.openMenus === 0;
+      expect(menusInSight()).toBe(0);
+    });
+    expect(isFading).toBe(true);
+    expect(document.querySelector('.menu-box')).toBeNull();
+    await openByHand();
+    expect(menusInSight()).toBe(1);
+  });
+
+  test('unless it cannot be closed', async () => {
+    await run(() => {
+      fake.modelButton().setAttribute('aria-disabled', 'true');
+      return nothing();
+    });
+    expect([fake.openMenus, menusInSight()]).toEqual([1, 1]);
+  });
+
+  test('and cleans up after an instance that was cut off', async () => {
+    await run(() => {
+      expect(menusInSight()).toBe(0);
+      createMenuDriver({ ...env, menuParts: MENU_PARTS });
+      expect(menusInSight()).toBe(1);
+      return nothing();
+    });
+  });
 });
 
 describe('refuses', () => {
@@ -278,6 +358,7 @@ describe('clicks', () => {
     await run(nothing);
     clickWithMouse(fake.modelButton());
     await eventually(() => expect(fake.openMenus).toBe(1));
+    await pause(50);
     clickWithMouse(row(document.body, '[data-model-id="claude-haiku-5-5"]'));
     expect(fake.done).toEqual(['model Haiku 5.5']);
   });

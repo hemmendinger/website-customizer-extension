@@ -1,6 +1,6 @@
 import { waitFor } from '../../../core/dom/timing.ts';
 import type { Gesture } from '../../../core/page-actions/gesture.ts';
-import type { MenuDriver, MenuSession } from '../../../core/page-actions/menu-driver.ts';
+import type { MenuDriver } from '../../../core/page-actions/menu-driver.ts';
 import { PageProblem } from '../../../core/page-actions/page-problem.ts';
 import { planEffortStep } from '../domain/effort.ts';
 import { isEffort, isModel, type Selection } from '../domain/selection.ts';
@@ -13,11 +13,11 @@ import {
   type Row,
 } from './locators.ts';
 
-/** The names in claude.ai's two lists of models, as far as they were read. */
-export interface ModelLists {
-  readonly main: readonly string[];
-  /** `null` when there was no need to open "More models". */
-  readonly more: readonly string[] | null;
+export interface SelectResult {
+  /** `null` when the wanted model was not on offer. Then nothing has changed. */
+  readonly picked: string | null;
+  /** The models that can be chosen, in claude.ai's order. Those under "More models" only if it looked there. */
+  readonly offered: readonly string[];
 }
 
 export interface EffortResult {
@@ -28,8 +28,8 @@ export interface EffortResult {
   readonly hasChanged: boolean;
 }
 
-/** Finds the wanted model among those on offer. */
-export type FindModel = <T extends { readonly name: string }>(offered: readonly T[]) => T | undefined;
+/** Says which of the models on offer is wanted, if any. */
+export type FindModel = (offered: readonly string[]) => string | undefined;
 
 /**
  * The commands of claude.ai's model menu. Each needs a gesture, opens the site's own menu for a moment and
@@ -38,16 +38,22 @@ export type FindModel = <T extends { readonly name: string }>(offered: readonly 
 export interface ModelMenu {
   /** Whether a command is being carried out or waiting. What the model button shows may be out of date then. */
   readonly isBusy: boolean;
-  /** Reads both lists and changes nothing. */
-  readLists(gesture: Gesture): Promise<ModelLists>;
-  /** `findModel` is asked about the main list, and about "More models" only when it finds nothing there. */
-  select(gesture: Gesture, findModel: FindModel): Promise<ModelLists>;
+  /**
+   * `findModel` is asked about the main list first. If it finds nothing there, it is asked about both lists, for a
+   * second at most.
+   */
+  select(gesture: Gesture, findModel: FindModel): Promise<SelectResult>;
   /** Goes up (or down, when negative) by a number of levels and stops at the ends. */
   stepEffort(gesture: Gesture, steps: number): Promise<EffortResult>;
 }
 
 /** How long the model button may take to show a change. claude.ai took less than 100 ms. */
 const CONFIRM_MS = 2000;
+/**
+ * How long to wait for a model that the menu does not list. On 2026-12-25, in Firefox, version 0.1.0 found only
+ * one family of models in the main list. Why is not known. The others may have come a moment later.
+ */
+const LATE_MODELS_MS = 1000;
 
 export function createModelMenu(driver: MenuDriver): ModelMenu {
   let previous: Promise<unknown> = Promise.resolve();
@@ -64,31 +70,33 @@ export function createModelMenu(driver: MenuDriver): ModelMenu {
       return unfinished > 0;
     },
 
-    readLists: (gesture) =>
-      inTurn(() =>
-        driver.run(gesture, requireModelButton().button, async (menu) => ({
-          main: namesOf(requireModelRows(menu.root)),
-          more: namesOf(await openMoreModels(menu)),
-        })),
-      ),
-
     select: (gesture, findModel) =>
       inTurn(async () => {
-        const { lists, picked } = await driver.run(gesture, requireModelButton().button, async (menu) => {
-          const main = requireModelRows(menu.root);
-          let row = findModel(main);
-          let more: Row[] | null = null;
-          if (row === undefined) {
-            more = await openMoreModels(menu);
-            row = findModel(more);
+        const result = await driver.run(gesture, requireModelButton().button, async (menu) => {
+          const lists = [menu.root];
+          const findOffers = () => onOffer(lists.flatMap((list) => findModelRows(list)));
+          const findWanted = () => {
+            const rows = findOffers();
+            const wanted = findModel(namesOf(rows));
+            return rows.find(({ name }) => name === wanted) ?? null;
+          };
+          let row = findWanted();
+          if (row === null) {
+            const opener = findSubmenuRow(menu.root, 'More models');
+            if (opener !== null) lists.push(await menu.openSubmenu(opener));
+            row = await menu.waitFor(findWanted, LATE_MODELS_MS);
           }
-          if (row === undefined)
-            throw new PageProblem('claude.ai does not list this model.', { isFault: false });
-          await pickRow(menu, row);
-          return { lists: { main: namesOf(main), more: more && namesOf(more) }, picked: row.name };
+          // At least the current one should be there.
+          if (row === null && findModelRows(menu.root).length === 0)
+            throw unexpected('No models were found in the menu.');
+          const offered = namesOf(findOffers());
+          if (row !== null && !row.isCurrent) await menu.pick(row.element);
+          return { picked: row?.name ?? null, offered };
         });
-        await confirm((now) => isModel(now, picked), `claude.ai did not switch to ${picked}.`);
-        return lists;
+        const { picked } = result;
+        if (picked !== null)
+          await confirm((now) => isModel(now, picked), `claude.ai did not switch to ${picked}.`);
+        return result;
       }),
 
     stepEffort: (gesture, steps) =>
@@ -106,11 +114,8 @@ export function createModelMenu(driver: MenuDriver): ModelMenu {
           if (step.kind === 'unclear')
             throw unexpected('The menu does not say which effort level is selected.');
           const row = step.kind === 'pick' ? rows.find(({ name }) => name === step.name) : undefined;
-          if (row !== undefined) await pickRow(menu, row);
-          return {
-            levels: namesOf(rows.filter(({ isCurrent, isAvailable }) => isCurrent || isAvailable)),
-            picked: row?.name ?? null,
-          };
+          if (row !== undefined) await menu.pick(row.element);
+          return { levels: namesOf(onOffer(rows)), picked: row?.name ?? null };
         });
         if (picked !== null) {
           await confirm((now) => isEffort(now, picked), `claude.ai did not change the effort to ${picked}.`);
@@ -129,23 +134,6 @@ function requireModelButton(): { button: HTMLElement; selection: Selection } {
   return { button, selection };
 }
 
-function requireModelRows(menu: HTMLElement): Row[] {
-  const rows = findModelRows(menu);
-  if (rows.length === 0) throw unexpected('No models were found in the menu.');
-  return rows;
-}
-
-async function openMoreModels(menu: MenuSession): Promise<Row[]> {
-  const row = findSubmenuRow(menu.root, 'More models');
-  return row === null ? [] : findModelRows(await menu.openSubmenu(row));
-}
-
-async function pickRow(menu: MenuSession, row: Row): Promise<void> {
-  if (row.isCurrent) return;
-  if (!row.isAvailable) throw new PageProblem(`${row.name} cannot be chosen right now.`, { isFault: false });
-  await menu.pick(row.element);
-}
-
 /** The model button is what the user sees, so it decides whether a command has worked. */
 async function confirm(isRight: (now: Selection) => boolean, complaint: string): Promise<void> {
   const isConfirmed = await waitFor(() => {
@@ -154,6 +142,11 @@ async function confirm(isRight: (now: Selection) => boolean, complaint: string):
     return now !== null && isRight(now);
   }, CONFIRM_MS);
   if (isConfirmed === null) throw unexpected(complaint);
+}
+
+/** The rows that can be chosen, and the one that is. Others may be there just to advertise something. */
+function onOffer(rows: readonly Row[]): Row[] {
+  return rows.filter(({ isCurrent, isAvailable }) => isCurrent || isAvailable);
 }
 
 function namesOf(rows: readonly Row[]): string[] {

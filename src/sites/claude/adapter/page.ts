@@ -5,10 +5,8 @@ import { createMenuDriver } from '../../../core/page-actions/menu-driver.ts';
 import type { PageEnv } from '../../../core/site.ts';
 import { createToolbar, type Toolbar } from '../../../core/toolbar/toolbar.ts';
 import { isSameSelection, type Selection } from '../domain/selection.ts';
-import { findModelButton, readSelection } from './locators.ts';
+import { findModelButton, MENU_PARTS, readSelection } from './locators.ts';
 import { createModelMenu, type ModelMenu } from './model-menu.ts';
-
-export type { ModelLists } from './model-menu.ts';
 
 /** claude.ai as the features see it. They never touch the page itself. */
 export interface ClaudePage {
@@ -31,7 +29,7 @@ const PLACEMENT_WINDOW_MS = 10_000;
 export function openClaudePage({ input, gestures, signal }: PageEnv): ClaudePage {
   const selection = new Cell<Selection | null>(null, isSameSelection);
   const trouble = new Cell<string | null>(null);
-  const driver = createMenuDriver({ input, gestures });
+  const driver = createMenuDriver({ input, gestures, menuParts: MENU_PARTS });
   const models = createModelMenu(driver);
   const toolbar = createToolbar({
     label: 'Model and effort',

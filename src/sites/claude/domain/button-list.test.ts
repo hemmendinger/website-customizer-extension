@@ -8,18 +8,14 @@ import {
   moveChoice,
   removeChoice,
 } from './button-list.ts';
-import type { ButtonChoice, KnownModel } from './model-buttons.ts';
+import type { ButtonChoice } from './model-buttons.ts';
 
 const opus: ButtonChoice = { follow: 'newest', family: 'Opus' };
 const haiku: ButtonChoice = { follow: 'newest', family: 'Haiku' };
 const opus55: ButtonChoice = { follow: 'exact', name: 'Opus 5.5' };
 const list = [opus, haiku, opus55];
 
-const known: KnownModel[] = [
-  { name: 'Opus 5.6', place: 'main' },
-  { name: 'Haiku 5.5', place: 'main' },
-  { name: 'Opus 5.5', place: 'more' },
-];
+const known = ['Opus 5.6', 'Haiku 5.5', 'Opus 5.5'];
 
 test('moves a button one place up or down', () => {
   expect(moveChoice(list, 'newest:Haiku', -1)).toEqual([haiku, opus, opus55]);
@@ -67,7 +63,5 @@ test('says what a button does', () => {
 
 test('leaves the version out when it is not known', () => {
   expect(describeChoice({ follow: 'newest', family: 'Sonnet' }, known)).toBe('Always the newest Sonnet');
-  expect(describeChoice({ follow: 'newest', family: 'Muse' }, [{ name: 'Muse', place: 'main' }])).toBe(
-    'Always the newest Muse',
-  );
+  expect(describeChoice({ follow: 'newest', family: 'Muse' }, ['Muse'])).toBe('Always the newest Muse');
 });

@@ -14,7 +14,7 @@ import { PageProblem } from './page-problem.ts';
  * - It clicks three kinds of elements: the menu's button, a row that opens a submenu, and a radio row. The rows
  *   must be inside a menu that this session opened. Everything is checked again right before each click.
  * - It never sends key presses, types or submits anything.
- * - What the user types or clicks in the meantime does not reach the menu.
+ * - The user does not see the menu, and what they type or click in the meantime does not reach it.
  * - When a step does not work, it stops and closes the menu. It does not try again or try something else.
  */
 export interface MenuDriver {
@@ -32,6 +32,8 @@ export interface MenuSession {
   readonly root: HTMLElement;
   /** Opens the submenu behind a row and returns it. */
   openSubmenu(row: HTMLElement): Promise<HTMLElement>;
+  /** Waits for something that the menus do not show yet. `null` when it does not come in time. */
+  waitFor<T>(find: () => T | null, timeoutMs: number): Promise<T | null>;
   /** Picks a radio row. The page normally closes the menu itself. */
   pick(row: HTMLElement): Promise<void>;
 }
@@ -51,14 +53,23 @@ const SESSION_MS = 4000;
 /** How long to look out for a menu that did not open in time. */
 const LATE_MS = 10_000;
 
+/** Marks our style element, so that one left behind by an earlier instance is recognised. */
+const CURTAIN = 'data-website-customizer-curtain';
+
+type Undisturbed = <T>(action: () => Promise<T>) => Promise<T>;
+
 export function createMenuDriver({
   input,
   gestures,
+  menuParts,
 }: {
   readonly input: InputHub;
   readonly gestures: GestureDesk;
+  /** A CSS selector for everything the page draws for an open menu. */
+  readonly menuParts: string;
 }): MenuDriver {
   let isBusy = false;
+  const undisturbed = keepApart(input, menuParts);
 
   return {
     get isBusy() {
@@ -76,7 +87,7 @@ export function createMenuDriver({
 
       isBusy = true;
       try {
-        return await undisturbed(input, () => runSession(input, button, owner, task));
+        return await undisturbed(() => runSession(undisturbed, button, owner, task));
       } finally {
         isBusy = false;
       }
@@ -85,7 +96,7 @@ export function createMenuDriver({
 }
 
 async function runSession<T>(
-  input: InputHub,
+  undisturbed: Undisturbed,
   button: HTMLElement,
   owner: AbortSignal,
   task: (menu: MenuSession) => Promise<T>,
@@ -117,6 +128,14 @@ async function runSession<T>(
         opened.add(submenu);
         return submenu;
       },
+      async waitFor(find, timeoutMs) {
+        const found = await waitFor(find, timeoutMs, signal);
+        if (signal.aborted) throw interrupted();
+        if (found === null) return null;
+        // As in `openMenu`: a row that has just appeared may not take clicks yet. It may also be replaced by then.
+        await settle();
+        return find();
+      },
       async pick(row) {
         checkRow(row, RADIO_ROW);
         clickElement(row);
@@ -127,7 +146,7 @@ async function runSession<T>(
     clearTimeout(timeLimit);
     session.abort();
     await leaveMenu(button, opened, focusBefore);
-    if (opened.size === 0) void leaveLateMenu(input, button, focusBefore);
+    if (opened.size === 0) void leaveLateMenu(undisturbed, button, focusBefore);
   }
 }
 
@@ -169,7 +188,7 @@ async function leaveMenu(
  * user types. So look out for it for a while, but not once somebody else has used the button.
  */
 async function leaveLateMenu(
-  input: InputHub,
+  undisturbed: Undisturbed,
   button: HTMLElement,
   focusBefore: HTMLElement | null,
 ): Promise<void> {
@@ -190,7 +209,7 @@ async function leaveLateMenu(
     signal,
   );
   lookout.abort();
-  if (menu !== null) await undisturbed(input, () => leaveMenu(button, new Set([menu]), latestFocus));
+  if (menu !== null) await undisturbed(() => leaveMenu(button, new Set([menu]), latestFocus));
 }
 
 /** The menu that an element says it controls, or `null` while that menu is closed. */
@@ -213,26 +232,38 @@ function isDisabled(element: HTMLElement): boolean {
 }
 
 /**
- * Runs `action` and in the meantime keeps the user's keys and clicks out of the page's menus. A menu that we open
- * takes the focus and may come up right under the mouse pointer, so whatever hits it was meant for something else.
+ * Makes a function that runs an action and meanwhile keeps the user and the page's menus apart. A menu that we
+ * open would flash up, take the focus, and might be right under the mouse pointer. So it stays out of sight, and
+ * whatever would hit it is dropped: it was meant for something else.
  */
-async function undisturbed<T>(input: InputHub, action: () => Promise<T>): Promise<T> {
-  const guard = new AbortController();
-  input.handle(
-    'menu-session',
-    {
-      // Modifier keys do no harm.
-      key: ({ key }) => (MODIFIER_KEYS.includes(key) ? 'pass' : 'swallow'),
-      mouse: ({ target }) => (isInMenu(target) && !isOwnClick() ? 'swallow' : 'pass'),
-    },
-    guard.signal,
-  );
-  try {
-    return await action();
-  } finally {
-    // Whatever happens, the user must be able to type again.
-    guard.abort();
-  }
+function keepApart(input: InputHub, menuParts: string): Undisturbed {
+  // Firefox ends our script at once when the extension is reloaded, so it may not have cleaned up.
+  for (const leftover of document.querySelectorAll(`style[${CURTAIN}]`)) leftover.remove();
+
+  return async (action) => {
+    const guard = new AbortController();
+    input.handle(
+      'menu-session',
+      {
+        // Modifier keys do no harm.
+        key: ({ key }) => (MODIFIER_KEYS.includes(key) ? 'pass' : 'swallow'),
+        mouse: ({ target }) => (isInMenu(target) && !isOwnClick() ? 'swallow' : 'pass'),
+      },
+      guard.signal,
+    );
+    const curtain = document.createElement('style');
+    curtain.setAttribute(CURTAIN, '');
+    // Only transparent. What is really hidden cannot take the focus, and a menu needs that to work.
+    curtain.textContent = `${menuParts} { opacity: 0 !important; }`;
+    document.head.append(curtain);
+    try {
+      return await action();
+    } finally {
+      // Whatever happens, the user must be able to type again, and to see a menu that is still open.
+      guard.abort();
+      curtain.remove();
+    }
+  };
 }
 
 function isInMenu(target: EventTarget | null): boolean {

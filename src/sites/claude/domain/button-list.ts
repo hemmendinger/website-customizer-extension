@@ -1,4 +1,4 @@
-import { type ButtonChoice, choiceKey, type KnownModel, resolveChoice } from './model-buttons.ts';
+import { type ButtonChoice, choiceKey, resolveChoice } from './model-buttons.ts';
 import { parseModelName } from './models.ts';
 
 /** Editing the list of model buttons, and saying in words what each one does. */
@@ -27,12 +27,11 @@ export function addChoice(list: readonly ButtonChoice[], added: ButtonChoice): r
 }
 
 /** What is not in the list yet: first every known family, then every known model, in claude.ai's order. */
-export function choicesToAdd(list: readonly ButtonChoice[], known: readonly KnownModel[]): ButtonChoice[] {
-  const families = new Set(known.map(({ name }) => parseModelName(name).family));
-  const names = new Set(known.map(({ name }) => name));
+export function choicesToAdd(list: readonly ButtonChoice[], known: readonly string[]): ButtonChoice[] {
+  const families = new Set(known.map((name) => parseModelName(name).family));
   const all: ButtonChoice[] = [
     ...[...families].map((family) => ({ follow: 'newest', family }) as const),
-    ...[...names].map((name) => ({ follow: 'exact', name }) as const),
+    ...known.map((name) => ({ follow: 'exact', name }) as const),
   ];
   const taken = new Set(list.map(choiceKey));
   return all.filter((choice) => !taken.has(choiceKey(choice)));
@@ -44,10 +43,10 @@ export function choiceName(choice: ButtonChoice): string {
 }
 
 /** For a button in the list: "Always the newest Opus, now 5.6" or "Only Opus 5.5". */
-export function describeChoice(choice: ButtonChoice, known: readonly KnownModel[]): string {
+export function describeChoice(choice: ButtonChoice, known: readonly string[]): string {
   if (choice.follow === 'exact') return `Only ${choice.name}`;
   const newest = resolveChoice(choice, known);
-  const version = newest === undefined ? null : parseModelName(newest.name).version;
+  const version = newest === undefined ? null : parseModelName(newest).version;
   return `Always the newest ${choice.family}${version === null ? '' : `, now ${version}`}`;
 }
 

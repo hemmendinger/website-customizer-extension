@@ -1,11 +1,4 @@
-import { newestOf, parseModelName } from './models.ts';
-
-/** A model claude.ai listed, and in which of its two lists. */
-export interface KnownModel {
-  readonly name: string;
-  /** `main`: in the menu itself. `more`: under "More models". */
-  readonly place: 'main' | 'more';
-}
+import { isOlder, newestOf } from './models.ts';
 
 /** What a button stands for: always the newest of a family, or one version and no other. */
 export type ButtonChoice =
@@ -20,13 +13,21 @@ export interface ModelButton {
   readonly model: string | null;
 }
 
-/** One button for each family in the main list, in claude.ai's order. */
-export function defaultChoices(known: readonly KnownModel[]): ButtonChoice[] {
-  const families = known
-    .filter(({ place }) => place === 'main')
-    .map(({ name }) => parseModelName(name).family);
-  return [...new Set(families)].map((family) => ({ follow: 'newest', family }));
-}
+/**
+ * What claude.ai offered on 2026-12-24, in its order: the main list, then "More models". `learnModels` adds what
+ * comes later.
+ */
+export const FIRST_MODELS: readonly string[] = [
+  ...['Fable 5.2', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5'],
+  ...['Fable 5.1', 'Fable 5', 'Opus 5.5', 'Opus 5', 'Opus 4.8', 'Opus 4.7', 'Opus 4.6', 'Opus 3'],
+  ...['Sonnet 5.5', 'Sonnet 5'],
+];
+
+/** The buttons to begin with: the newest of each family. */
+export const FIRST_CHOICES: readonly ButtonChoice[] = ['Fable', 'Opus', 'Sonnet', 'Haiku'].map((family) => ({
+  follow: 'newest',
+  family,
+}));
 
 export function choiceKey(choice: ButtonChoice): string {
   return choice.follow === 'newest' ? `newest:${choice.family}` : `exact:${choice.name}`;
@@ -34,11 +35,11 @@ export function choiceKey(choice: ButtonChoice): string {
 
 export function describeButton(
   choice: ButtonChoice,
-  known: readonly KnownModel[],
+  known: readonly string[],
   showVersions: boolean,
 ): ModelButton {
   const key = choiceKey(choice);
-  const model = resolveChoice(choice, known)?.name ?? null;
+  const model = resolveChoice(choice, known) ?? null;
   if (choice.follow === 'newest')
     return { key, label: showVersions && model !== null ? model : choice.family, model };
   // A button for one version always says which one.
@@ -46,27 +47,29 @@ export function describeButton(
 }
 
 /** Finds the model a button stands for among those on offer. */
-export function resolveChoice<T extends { readonly name: string }>(
-  choice: ButtonChoice,
-  offered: readonly T[],
-): T | undefined {
+export function resolveChoice(choice: ButtonChoice, offered: readonly string[]): string | undefined {
   return choice.follow === 'newest'
     ? newestOf(choice.family, offered)
-    : offered.find(({ name }) => name === choice.name);
+    : offered.find((name) => name === choice.name);
 }
 
 /**
- * Brings the remembered lists up to date with one that was just read.
- * Returns the same array when nothing changed.
+ * The same for a button that says which model it selects. It may get a newer one, but never an older one: then the
+ * model is gone, or claude.ai has not listed it yet.
  */
-export function updateKnown(
-  known: readonly KnownModel[],
-  place: KnownModel['place'],
-  names: readonly string[],
-): readonly KnownModel[] {
-  const before = known.filter((model) => model.place === place).map(({ name }) => name);
-  if (names.length === before.length && names.every((name, i) => name === before[i])) return known;
-  const fresh = names.map((name): KnownModel => ({ name, place }));
-  const others = known.filter((model) => model.place !== place && !names.includes(model.name));
-  return place === 'main' ? [...fresh, ...others] : [...others, ...fresh];
+export function resolveShownChoice(
+  choice: ButtonChoice,
+  shown: string | null,
+  offered: readonly string[],
+): string | undefined {
+  const model = resolveChoice(choice, offered);
+  return model !== undefined && shown !== null && isOlder(model, shown) ? undefined : model;
+}
+
+/**
+ * Adds the models that are new to us, in claude.ai's order. It never forgets one, because a list can be short for
+ * a while. Returns the same array when there is nothing new.
+ */
+export function learnModels(known: readonly string[], offered: readonly string[]): readonly string[] {
+  return offered.every((name) => known.includes(name)) ? known : [...new Set([...offered, ...known])];
 }

@@ -29,10 +29,10 @@ describe('compareVersions', () => {
 });
 
 describe('newestOf', () => {
-  const models = ['Opus 5.9', 'Sonnet 6', 'Opus 5.10', 'Opus 3', 'Opus 7 Fast'].map((name) => ({ name }));
+  const models = ['Opus 5.9', 'Sonnet 6', 'Opus 5.10', 'Opus 3', 'Opus 7 Fast'];
 
   test('compares versions, not positions', () => {
-    expect(newestOf('Opus', models)).toEqual({ name: 'Opus 5.10' });
+    expect(newestOf('Opus', models)).toBe('Opus 5.10');
   });
 
   test('finds nothing for a family that is not listed', () => {

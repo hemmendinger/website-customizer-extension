@@ -1,7 +1,7 @@
 {
   "chunks/options-[hash].js": {
     ".focus(": {
-      "count": 2,
+      "count": 1,
       "why": "On our own settings page, never on a website: when a row or the whole list goes away, the focus moves to what takes its place."
     },
     ".value =": {

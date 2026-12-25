@@ -28,8 +28,7 @@ h3 {
 /* Rows, and the controls in them, wrap when the window is narrow or the zoom is high. */
 .rows li,
 .row-buttons,
-.adder,
-.start-over {
+.adder {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -46,9 +45,8 @@ h3 {
   display: grid;
 }
 
-.adder,
-.start-over {
-  margin: 1rem 0;
+.adder {
+  margin: 1rem 0 0.5rem;
 }
 
 select {

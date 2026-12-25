@@ -8,14 +8,15 @@ Date: ____ Browser: ____ Version of the extension (`release/BUILD.txt`): ____
 ## First run
 
 - [ ] `release/` is loaded and the claude.ai tab has been reloaded.
-- [ ] A toolbar with **Set up models** and two arrows is right of the model menu in the message box. Nothing else is
-      out of place.
-- [ ] **Set up models** gives one button per model family. The model and the effort are what they were.
+- [ ] A toolbar is right of the model menu in the message box: a button each for Fable, Opus, Sonnet and Haiku, and
+      two arrows. Nothing else is out of place.
 - [ ] The popup shows "Working" for both features. On another website it says that it is not running.
 
 ## Model buttons
 
-- [ ] Each button switches the model, as claude.ai's own button shows. The current one is highlighted.
+- [ ] Each button switches the model, as claude.ai's own button shows. The current one is highlighted, and a click on
+      it does nothing.
+- [ ] Nothing of claude.ai's menu can be seen meanwhile. When you open it yourself, it looks as always.
 - [ ] With half a sentence in the message box and the cursor in its middle: after a click you can type on in the same
       place.
 - [ ] Choosing a model in claude.ai's own menu moves the highlight as well.

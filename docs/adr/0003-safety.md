@@ -24,9 +24,11 @@ when that feature stops. Code that runs by itself has none.
 **It stays out of the way.**
 
 - Clicks, Enter and Space on our buttons never reach the page, whose message box could take them as "send".
-- What you type while the menu is open (0.1 to 0.2 seconds) is dropped, so that it cannot land in the menu. A key
-  that is dropped once stays dropped until you let it go. Otherwise an Enter that is held a little too long would
-  go on repeating into the message box and send the message.
+- The menu is transparent while the extension uses it, and not a moment longer. If it cannot be closed, you can see
+  it again.
+- What you type while the menu is open (0.1 to 0.2 seconds, a second more if a model is missing) is dropped, so that
+  it cannot land in the menu. A key that is dropped once stays dropped until you let it go. Otherwise an Enter that
+  is held a little too long would go on repeating into the message box and send the message.
 - A click into that menu is dropped as well. The menu may have come up right under the mouse pointer, so the click
   was meant for something else. If one of our buttons is in that place, underneath the menu, the click counts for
   the button.

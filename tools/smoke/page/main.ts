@@ -24,6 +24,8 @@ export interface PageState {
   readonly selection: string;
   /** The page's menus, including those that are still fading out. */
   readonly menus: number;
+  /** In how many frames so far something of a menu could be seen. */
+  readonly framesWithMenu: number;
   /** Key presses that the page saw while one of its menus was open. */
   readonly keysInMenus: readonly string[];
   readonly seen: readonly string[];
@@ -53,6 +55,14 @@ window.addEventListener(
   },
   { capture: true },
 );
+
+let framesWithMenu = 0;
+const look = () => {
+  const parts = [...document.querySelectorAll('[data-base-ui-portal] *')];
+  if (parts.some((part) => part.checkVisibility({ opacityProperty: true }))) framesWithMenu++;
+  requestAnimationFrame(look);
+};
+look();
 
 function sizeOf(element: Element | null): string {
   const box = element?.getBoundingClientRect();
@@ -103,6 +113,22 @@ function makeUpInput(buttonName: string): void {
   );
 }
 
+/**
+ * How every part of the toolbar looks, its frame included, such as "part 5, opacity: 0.8". Where it is does not
+ * count, because the page's own buttons may push it aside.
+ */
+function toolbarStyles(): string[] {
+  const parts = toolbars().flatMap((toolbar) => [
+    toolbar,
+    ...(toolbar.shadowRoot?.querySelectorAll('*') ?? []),
+  ]);
+  return parts.flatMap((part, index) => {
+    const style = getComputedStyle(part);
+    const names = [...style].filter((name) => !/^(inset|left|right|top|bottom)/.test(name));
+    return names.map((name) => `part ${index}, ${name}: ${style.getPropertyValue(name)}`);
+  });
+}
+
 function focus(): string {
   const { activeElement } = document;
   if (activeElement === fake.editor) return 'message box';
@@ -134,6 +160,7 @@ function state(): PageState {
     cursor: cursor(),
     selection: fake.label.replace('Model: ', ''),
     menus: document.querySelectorAll('[role="menu"]').length,
+    framesWithMenu,
     keysInMenus,
     seen: fake.seen,
     done: fake.done,
@@ -141,4 +168,4 @@ function state(): PageState {
   };
 }
 
-Object.assign(window, { fake, state, makeUpInput });
+Object.assign(window, { fake, state, makeUpInput, toolbarStyles });

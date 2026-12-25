@@ -42,18 +42,19 @@ export class ClaudeTab {
     await this.page.input([{ type: 'click', x, y }, ...next]);
   }
 
-  /** Clicks into the message box, writes a message and puts the cursor after its first word. */
-  async write(): Promise<void> {
+  /** Clicks an element of the page, which is given as a script. `next` follows without a pause. */
+  async clickOnPage(element: string, next: readonly Action[] = []): Promise<void> {
     const middle = await this.page.evaluate(`(() => {
-      const { x, y, width, height } = fake.editor.getBoundingClientRect();
+      const { x, y, width, height } = (${element}).getBoundingClientRect();
       return { x: x + width / 2, y: y + height / 2 };
     })()`);
+    await this.page.input([{ type: 'click', ...(middle as { x: number; y: number }) }, ...next]);
+  }
+
+  /** Clicks into the message box, writes a message and puts the cursor after its first word. */
+  async write(): Promise<void> {
     const back = Array.from({ length: MESSAGE.length - CURSOR }, () => tap(KEYS.ArrowLeft)).flat();
-    await this.page.input([
-      { type: 'click', ...(middle as { x: number; y: number }) },
-      ...type(MESSAGE),
-      ...back,
-    ]);
+    await this.clickOnPage('fake.editor', [...type(MESSAGE), ...back]);
     await this.until('the message is written', ({ text, cursor }) => text === MESSAGE && cursor === CURSOR);
   }
 

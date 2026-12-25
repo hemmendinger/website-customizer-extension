@@ -1,12 +1,13 @@
 import type { FeatureInfo } from '../../../../core/feature.ts';
 import { asBoolean, asList, asRecord, asText } from '../../../../core/parse.ts';
-import type { ButtonChoice, KnownModel } from '../../domain/model-buttons.ts';
+import { type ButtonChoice, FIRST_CHOICES, FIRST_MODELS } from '../../domain/model-buttons.ts';
 
+/** Version 0.1.0 used other names for the first two. Its set-up step could store too few models and buttons. */
 export interface ModelButtonsOptions {
-  /** The models claude.ai listed when its menu was last read, in its order. */
-  readonly known: readonly KnownModel[];
-  /** The buttons to show, in order. `null` until "Set up models" has been clicked once. */
-  readonly buttons: readonly ButtonChoice[] | null;
+  /** The models claude.ai offers as far as we know, in its order. */
+  readonly models: readonly string[];
+  /** The buttons to show, in order. */
+  readonly choices: readonly ButtonChoice[];
   /** Whether a button that follows the newest version says which version that is. */
   readonly showVersions: boolean;
 }
@@ -17,21 +18,14 @@ export const modelButtonsInfo: FeatureInfo<ModelButtonsOptions> = {
   description: 'One button per model you use, next to claude.ai’s own model menu.',
   enabledByDefault: true,
   parseOptions(stored) {
-    const { known, buttons, showVersions } = asRecord(stored);
+    const { models, choices, showVersions } = asRecord(stored);
     return {
-      known: asList(known, readKnownModel),
-      buttons: Array.isArray(buttons) ? asList(buttons, readChoice) : null,
+      models: Array.isArray(models) ? asList(models, asText) : FIRST_MODELS,
+      choices: Array.isArray(choices) ? asList(choices, readChoice) : FIRST_CHOICES,
       showVersions: asBoolean(showVersions, true),
     };
   },
 };
-
-function readKnownModel(raw: unknown): KnownModel | null {
-  const { name, place } = asRecord(raw);
-  const text = asText(name);
-  if (text === null || (place !== 'main' && place !== 'more')) return null;
-  return { name: text, place };
-}
 
 function readChoice(raw: unknown): ButtonChoice | null {
   const { follow, family, name } = asRecord(raw);

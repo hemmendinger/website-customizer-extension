@@ -67,9 +67,9 @@ holds. The ideas behind it:
 4. The **adapter** ([model-menu.ts](../src/sites/claude/adapter/model-menu.ts)) waits for its turn and asks the
    menu driver for a session.
 5. The **menu driver** ([menu-driver.ts](../src/core/page-actions/menu-driver.ts)) cashes in the gesture and
-   clicks the site's menu open. From now on it keeps your keys and clicks out of that menu. The adapter finds the
-   row; the driver checks it once more and clicks it. Then it makes sure that the menu is closed, waits until it is
-   gone, and puts the focus back.
+   clicks the site's menu open. Until the end it keeps that menu out of your sight, and your keys and clicks out of
+   the menu. The adapter finds the row; the driver checks it once more and clicks it. Then it makes sure that the
+   menu is closed, waits until it is gone, and puts the focus back.
 6. The adapter waits until the site's own model button shows the new model. If it does not, the command has
    failed and the toolbar says so.
 7. The change of that label reaches the features, and they redraw their buttons.
