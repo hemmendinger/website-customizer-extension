@@ -1,0 +1,9 @@
+{
+  // Checks the domain layers without the DOM library, so page code cannot slip in.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext"]
+  },
+  "include": ["src/sites/*/domain/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

@@ -1,0 +1,24 @@
+{
+  "content-scripts/claude.js": {
+    ".click(": {
+      "count": 1,
+      "why": "clickElement in core/page-actions/actuator.ts, the only place that may click."
+    },
+    ".dispatchEvent(": {
+      "count": 3,
+      "why": "WXT's own events, never input events: two report a new address to our listeners, one tells an older copy of this script to stop."
+    },
+    ".focus(": {
+      "count": 1,
+      "why": "focusElement in core/page-actions/actuator.ts, the only place that may set the focus."
+    },
+    ".blur(": {
+      "count": 1,
+      "why": "blurElement in core/page-actions/actuator.ts, the only place that may remove the focus."
+    },
+    "postMessage(": {
+      "count": 1,
+      "why": "WXT code that never runs, because the content script sets noScriptStartedPostMessage."
+    }
+  }
+}

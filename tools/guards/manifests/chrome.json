@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Website Customizer",
+  "description": "Small improvements to the websites we use.",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "permissions": ["storage"],
+  "minimum_chrome_version": "148",
+  "action": {
+    "default_title": "Website Customizer",
+    "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "open_in_tab": true,
+    "page": "options.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://claude.ai/*"],
+      "run_at": "document_start",
+      "js": ["content-scripts/claude.js"]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "website-customizer-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Customizes the websites we use. One codebase, built for Chrome and Firefox.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.14"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.12",
+    "eslint": "10.17.0",
+    "jsdom": "31.3.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vite": "8.4.4",
+    "vitest": "5.1.2",
+    "wxt": "0.21.5"
+  },
+  "scripts": {
+    "check": "node tools/check.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "wxt prepare && eslint .",
+    "format": "prettier --write .",
+    "build": "wxt build -b chrome && wxt build -b firefox",
+    "guards": "node tools/guards/run.ts",
+    "smoke": "node tools/smoke/run.ts",
+    "release": "node tools/release.ts"
+  }
+}

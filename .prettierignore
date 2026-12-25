@@ -1,0 +1,7 @@
+.output/
+.wxt/
+release/
+node_modules/
+package-lock.json
+docs/research/
+tools/key-check.html
