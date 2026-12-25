@@ -29,6 +29,11 @@ h1 {
   font-size: 0.8125rem;
 }
 
+/* An empty line leaves no gap. It is not hidden, because an alert has to be there before its text is. */
+p:empty {
+  position: absolute;
+}
+
 [role='switch'] {
   appearance: none;
   flex: none;
