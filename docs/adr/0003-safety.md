@@ -27,9 +27,13 @@ when that feature stops. Code that runs by itself has none.
 - What you type while the menu is open (0.1 to 0.2 seconds) is dropped, so that it cannot land in the menu. A key
   that is dropped once stays dropped until you let it go. Otherwise an Enter that is held a little too long would
   go on repeating into the message box and send the message.
+- A click into that menu is dropped as well. The menu may have come up right under the mouse pointer, so the click
+  was meant for something else. If one of our buttons is in that place, underneath the menu, the click counts for
+  the button.
 - Focus goes back to where it was, unless you or the page have moved it since. That happens only when the menu is
   gone and not merely closing, because the page moves the focus itself at that point.
-- If a menu opens only after we have given up on it, it is closed, unless you have used its button by then.
+- If a menu opens only after we have given up on it, it is closed, unless you have used its button by then. The
+  focus then goes to where you are by that time, not to where you were at the click.
 
 **When in doubt, it does nothing.** A step that does not work ends the session; there is no second try and no
 other way in. After three faults in a row the feature turns itself off until the page is loaded again or its

@@ -1,6 +1,6 @@
 import type { InputHub } from '../dom/input-hub.ts';
 import { settle, waitFor } from '../dom/timing.ts';
-import { blurElement, clickElement, focusElement } from './actuator.ts';
+import { blurElement, clickElement, focusElement, isOwnClick } from './actuator.ts';
 import type { Gesture, GestureDesk } from './gesture.ts';
 import { PageProblem } from './page-problem.ts';
 
@@ -14,6 +14,7 @@ import { PageProblem } from './page-problem.ts';
  * - It clicks three kinds of elements: the menu's button, a row that opens a submenu, and a radio row. The rows
  *   must be inside a menu that this session opened. Everything is checked again right before each click.
  * - It never sends key presses, types or submits anything.
+ * - What the user types or clicks in the meantime does not reach the menu.
  * - When a step does not work, it stops and closes the menu. It does not try again or try something else.
  */
 export interface MenuDriver {
@@ -74,57 +75,60 @@ export function createMenuDriver({
       }
 
       isBusy = true;
-      const focusBefore = focusedElement();
-      const opened = new Set<HTMLElement>();
-
-      // Until everything is as it was before, not only until the task is done.
-      const typing = new AbortController();
-      holdBackTyping(input, typing.signal);
-
-      const session = new AbortController();
-      const signal = AbortSignal.any([session.signal, owner]);
-      const timeLimit = setTimeout(() => session.abort(), SESSION_MS);
-      document.addEventListener('visibilitychange', () => session.abort(), { signal });
-
       try {
-        const root = await openMenu(button, signal);
-        opened.add(root);
-        const checkRow = (row: HTMLElement, kind: string) => {
-          const menu = row.closest<HTMLElement>(MENU);
-          const isOurs = isOpen(button) && menu !== null && opened.has(menu) && menu.isConnected;
-          if (signal.aborted || !isOurs) throw interrupted();
-          if (!row.matches(kind) || isDisabled(row)) {
-            throw new PageProblem('This entry of the menu cannot be chosen.', { isFault: false });
-          }
-        };
-        return await task({
-          root,
-          async openSubmenu(row) {
-            checkRow(row, SUBMENU_ROW);
-            const submenu = await openMenu(row, signal);
-            opened.add(submenu);
-            return submenu;
-          },
-          async pick(row) {
-            checkRow(row, RADIO_ROW);
-            clickElement(row);
-            await waitFor(() => !isOpen(button), CLOSE_MS, signal);
-          },
-        });
+        return await undisturbed(input, () => runSession(input, button, owner, task));
       } finally {
-        clearTimeout(timeLimit);
-        session.abort();
-        try {
-          await leaveMenu(button, opened, focusBefore);
-        } finally {
-          // Whatever happens, the user must be able to type again.
-          typing.abort();
-          isBusy = false;
-        }
-        if (opened.size === 0) void leaveLateMenu(button, focusBefore);
+        isBusy = false;
       }
     },
   };
+}
+
+async function runSession<T>(
+  input: InputHub,
+  button: HTMLElement,
+  owner: AbortSignal,
+  task: (menu: MenuSession) => Promise<T>,
+): Promise<T> {
+  const focusBefore = focusedElement();
+  const opened = new Set<HTMLElement>();
+  const session = new AbortController();
+  const signal = AbortSignal.any([session.signal, owner]);
+  const timeLimit = setTimeout(() => session.abort(), SESSION_MS);
+  document.addEventListener('visibilitychange', () => session.abort(), { signal });
+
+  const checkRow = (row: HTMLElement, kind: string) => {
+    const menu = row.closest<HTMLElement>(MENU);
+    const isOurs = isOpen(button) && menu !== null && opened.has(menu) && menu.isConnected;
+    if (signal.aborted || !isOurs) throw interrupted();
+    if (!row.matches(kind) || isDisabled(row)) {
+      throw new PageProblem('This entry of the menu cannot be chosen.', { isFault: false });
+    }
+  };
+
+  try {
+    const root = await openMenu(button, signal);
+    opened.add(root);
+    return await task({
+      root,
+      async openSubmenu(row) {
+        checkRow(row, SUBMENU_ROW);
+        const submenu = await openMenu(row, signal);
+        opened.add(submenu);
+        return submenu;
+      },
+      async pick(row) {
+        checkRow(row, RADIO_ROW);
+        clickElement(row);
+        await waitFor(() => !isOpen(button), CLOSE_MS, signal);
+      },
+    });
+  } finally {
+    clearTimeout(timeLimit);
+    session.abort();
+    await leaveMenu(button, opened, focusBefore);
+    if (opened.size === 0) void leaveLateMenu(input, button, focusBefore);
+  }
 }
 
 /** Clicks the element that controls a menu and waits until its menu is there and ready for clicks. */
@@ -164,15 +168,29 @@ async function leaveMenu(
  * The page may open the menu only after we have given up on it. Then it would just sit there and catch what the
  * user types. So look out for it for a while, but not once somebody else has used the button.
  */
-async function leaveLateMenu(button: HTMLElement, focusBefore: HTMLElement | null): Promise<void> {
+async function leaveLateMenu(
+  input: InputHub,
+  button: HTMLElement,
+  focusBefore: HTMLElement | null,
+): Promise<void> {
   const lookout = new AbortController();
   const { signal } = lookout;
   for (const type of ['pointerdown', 'keydown', 'click']) {
     button.addEventListener(type, () => lookout.abort(), { capture: true, signal });
   }
-  const menu = await waitFor(() => menuOf(button), LATE_MS, signal);
+  // By then the user may be typing in another place.
+  let latestFocus = focusBefore;
+  const menu = await waitFor(
+    () => {
+      const lateMenu = menuOf(button);
+      if (lateMenu === null) latestFocus = focusedElement();
+      return lateMenu;
+    },
+    LATE_MS,
+    signal,
+  );
   lookout.abort();
-  if (menu !== null) await leaveMenu(button, new Set([menu]), focusBefore);
+  if (menu !== null) await undisturbed(input, () => leaveMenu(button, new Set([menu]), latestFocus));
 }
 
 /** The menu that an element says it controls, or `null` while that menu is closed. */
@@ -194,13 +212,31 @@ function isDisabled(element: HTMLElement): boolean {
   );
 }
 
-/** Keeps what the user types during a session from ending up in the menu. Modifier keys do no harm. */
-function holdBackTyping(input: InputHub, signal: AbortSignal): void {
+/**
+ * Runs `action` and in the meantime keeps the user's keys and clicks out of the page's menus. A menu that we open
+ * takes the focus and may come up right under the mouse pointer, so whatever hits it was meant for something else.
+ */
+async function undisturbed<T>(input: InputHub, action: () => Promise<T>): Promise<T> {
+  const guard = new AbortController();
   input.handle(
     'menu-session',
-    { key: ({ key }) => (MODIFIER_KEYS.includes(key) ? 'pass' : 'swallow') },
-    signal,
+    {
+      // Modifier keys do no harm.
+      key: ({ key }) => (MODIFIER_KEYS.includes(key) ? 'pass' : 'swallow'),
+      mouse: ({ target }) => (isInMenu(target) && !isOwnClick() ? 'swallow' : 'pass'),
+    },
+    guard.signal,
   );
+  try {
+    return await action();
+  } finally {
+    // Whatever happens, the user must be able to type again.
+    guard.abort();
+  }
+}
+
+function isInMenu(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(MENU) !== null;
 }
 
 /** The focused element, looking into our own toolbar as well. `null` when nothing in particular has the focus. */

@@ -74,10 +74,12 @@ function buttonElements(): HTMLButtonElement[] {
 function describeButton(button: HTMLButtonElement): ButtonState {
   const { x: left, y: top, width, height } = button.getBoundingClientRect();
   const [x, y] = [left + width / 2, top + height / 2];
+  const toolbar = button.getRootNode() as ShadowRoot;
   return {
     name: nameOf(button),
     isPressed: button.getAttribute('aria-pressed') === 'true',
-    isInReach: (button.getRootNode() as ShadowRoot).elementFromPoint(x, y) === button,
+    // Asked for an element of the toolbar, Firefox does not mind if something of the page lies over it.
+    isInReach: document.elementFromPoint(x, y) === toolbar.host && toolbar.elementFromPoint(x, y) === button,
     height,
     x,
     y,

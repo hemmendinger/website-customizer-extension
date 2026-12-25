@@ -33,6 +33,8 @@ Date: ____ Browser: ____ Version of the extension (`release/BUILD.txt`): ____
 ## Other places
 
 - [ ] An existing chat, a project page, and after going from one chat to another: one toolbar each time.
+- [ ] A long chat, with the message box at the bottom of the window: a double click on an arrow goes two levels there
+      as well. _(The menu may open right over the arrows.)_
 - [ ] While a reply is being written: the buttons work, or say why not. The reply goes on.
 - [ ] Dark theme.
 - [ ] With the system's animations on (the live check had them off): after a click on a model button, the menu

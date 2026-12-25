@@ -11,6 +11,7 @@ import css from './toolbar.css?inline';
  * - The page's styles stay out (shadow root), apart from text colour and font, which are inherited.
  * - Clicks, Enter and Space on our buttons are kept from the page, whose message box might take them for its own.
  * - A mouse click leaves the focus where it is, so the user can go on typing.
+ * - A click counts even if the menu that an earlier one has opened lies over the button by now.
  * - For the keyboard it is one tab stop with arrow keys inside, as the ARIA toolbar pattern asks for.
  * - The focus stays in the toolbar when a feature starts anew with other buttons.
  */
@@ -30,7 +31,7 @@ export interface ToolbarSection {
 }
 
 export interface ToolbarButton {
-  /** Tells buttons of a section apart from one `show` to the next, so that a focused button keeps the focus. */
+  /** By this a button is recognised when the section is shown again, so that a focused one keeps the focus. */
   readonly key: string;
   /** A text, or else an icon (an SVG path in a box of 16 by 16) and what it is called. */
   readonly face: string | { readonly icon: string; readonly name: string };
@@ -56,7 +57,7 @@ export function createToolbar({
   readonly label: string;
   readonly input: InputHub;
   readonly gestures: GestureDesk;
-  /** Whether we have a menu of the page open. The page would close it at the first press beside it. */
+  /** Whether we have a menu of the page open. The page would close it at the first click beside it. */
   readonly isMenuOurs: () => boolean;
   readonly signal: AbortSignal;
 }): Toolbar {
@@ -80,6 +81,7 @@ export function createToolbar({
   root.append(style, scroller, bubble, announcement);
 
   const allButtons = () => [...bar.querySelectorAll('button')];
+  const keyOf = (button: Element) => assigned.get(button)?.button.key;
   /** Exactly one button can be reached with Tab: the one used last, or else the first. */
   const setTabStop = (preferred: Element | null) => {
     const buttons = allButtons();
@@ -113,8 +115,7 @@ export function createToolbar({
     return 'keep';
   };
 
-  const press = (event: MouseEvent) => {
-    const node = buttonOf(event);
+  const press = (event: MouseEvent, node: Element | null) => {
     const entry = node && assigned.get(node);
     const gesture = entry && gestures.accept(event, entry.owner);
     if (!gesture) return;
@@ -122,14 +123,29 @@ export function createToolbar({
     entry.button.onPress(gesture);
   };
 
+  /** Where the mouse button went down, if that was on the toolbar. */
+  let down: { readonly button: Element | null; readonly isCovered: boolean } | null = null;
+
   const onMouse = (event: MouseEvent): Verdict => {
-    if (!event.composedPath().includes(host)) return 'pass';
+    if (event.type === 'pointerdown') down = null;
+    const isHit = event.composedPath().includes(host);
+    // The menu that we have open, or an invisible layer that comes with it, may lie over the toolbar.
+    const isCovered = !isHit && isMenuOurs() && isAt(host, event);
+    if (!isHit && !isCovered) return 'pass';
+    const button = isHit ? buttonOf(event) : (allButtons().find((each) => isAt(each, event)) ?? null);
+
+    if (event.type === 'click' && isHit) press(event, button);
+    // The browser sends that click only if the mouse has hit the button both going down and coming up. The menu
+    // may come or go at any moment, so otherwise it is up to us.
+    if (event.type === 'pointerdown' && event.button === 0) down = { button, isCovered };
+    if (event.type === 'pointerup' && down?.button === button && (down.isCovered || isCovered))
+      press(event, button);
     // Leaves the focus where it is.
     if (event.type === 'mousedown') event.preventDefault();
-    // Normally the page may see that the mouse went down here: it closes menus that the user has left open.
-    if (event.type === 'mousedown' || event.type === 'pointerdown') return isMenuOurs() ? 'keep' : 'pass';
-    if (event.type === 'click') press(event);
-    return 'keep';
+
+    // Normally the page may see that the mouse goes down here: it closes menus that the user has left open.
+    const isClick = event.type.endsWith('click');
+    return isClick || isMenuOurs() ? 'keep' : 'pass';
   };
 
   input.handle('toolbar', { key: onKey, mouse: onMouse }, signal);
@@ -169,15 +185,18 @@ export function createToolbar({
       owner.addEventListener(
         'abort',
         () => {
-          const hadFocus = section.contains(root.activeElement);
+          const focused = section.contains(root.activeElement) ? root.activeElement : null;
           section.remove();
           setTabStop(null);
-          if (!hadFocus) return;
-          // A feature that starts anew puts its buttons back right away. The focus belongs there, or else at
-          // least in the toolbar.
+          if (focused === null) return;
+          // A feature that starts anew puts its buttons back right away. The focus belongs on the same button, or
+          // else on one of the same feature, or else at least in the toolbar.
           queueMicrotask(() => {
-            const successor = bar.querySelector<HTMLElement>(`[data-order="${String(order)}"] button`);
-            const next = successor ?? allButtons()[0];
+            const successors = [
+              ...bar.querySelectorAll<HTMLElement>(`[data-order="${String(order)}"] button`),
+            ];
+            const isSame = (button: Element) => keyOf(button) === keyOf(focused);
+            const next = successors.find(isSame) ?? successors[0] ?? allButtons()[0];
             if (next !== undefined) moveFocus(next);
           });
         },
@@ -219,6 +238,12 @@ function paint(node: HTMLButtonElement, { face, hint, isPressed, isDisabled }: T
   setOrRemove(node, 'title', hint);
   setOrRemove(node, 'aria-pressed', isPressed === undefined ? undefined : String(isPressed));
   setOrRemove(node, 'aria-disabled', isDisabled === true ? 'true' : undefined);
+}
+
+/** Whether the mouse is where the element is, no matter what lies over it. */
+function isAt(element: Element, { clientX, clientY }: MouseEvent): boolean {
+  const { left, right, top, bottom } = element.getBoundingClientRect();
+  return clientX >= left && clientX < right && clientY >= top && clientY < bottom;
 }
 
 function neighbour(buttons: readonly HTMLElement[], from: HTMLElement, key: string): HTMLElement | undefined {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   clickWithMouse,
   eventually,
@@ -181,6 +181,17 @@ describe('model buttons', () => {
     expect(fake.done).toEqual(['model Opus 5.7']);
   });
 
+  test('a second click is not lost when the first one has found a new version', async () => {
+    const models = [{ name: 'Opus 5.7', place: 'main', levels: ['Medium'] } as const, ...FAKE_MODELS];
+    await start({ models, stored: READY });
+    click('Opus 5.6');
+    click('Haiku 5.5');
+    await eventually(() => expect(pressed()).toEqual(['Haiku 5.5']));
+    expect(fake.done).toEqual(['model Opus 5.7', 'model Haiku 5.5']);
+    // The news is stored after the last one.
+    await eventually(() => expect(names()).toContain('Opus 5.7'));
+  });
+
   test('can leave out the version numbers', async () => {
     await start({ stored: { ...READY, showVersions: false } });
     expect(names()).toEqual(['Fable', 'Opus', 'Sonnet', 'Haiku', 'Lower effort', 'Raise effort']);
@@ -262,6 +273,17 @@ describe('effort', () => {
     expect(fake.done).toEqual(['effort High', 'effort Extra']);
   });
 
+  test('a quick second click counts although the levels have opened right over the arrow', async () => {
+    await start({ stored: READY });
+    for (const element of [hosts()[0]!, find('Raise effort')])
+      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 30, 30));
+    click('Raise effort');
+    await eventually(() => expect(fake.openMenus).toBe(2));
+    clickWithMouse(document.querySelector<HTMLElement>('[data-effort-id="low"]')!, { x: 115, y: 115 });
+    await eventually(() => expect(fake.label).toBe('Model: Opus 5.6 Extra'));
+    expect(fake.done).toEqual(['effort High', 'effort Extra']);
+  });
+
   test('the shortcut works while typing, and the page never sees it', async () => {
     await start({ stored: READY });
     press('ArrowUp');
@@ -298,6 +320,17 @@ describe('effort', () => {
     expect(fake.seen).toHaveLength(clicksSoFar);
     expect(message()).toBe('Max is as far as it goes.');
     expect(health(effortStepperInfo.id)?.state).toBe('ok');
+  });
+
+  test('at the top of one model, a press right after the change to another counts for that one', async () => {
+    await start({ stored: READY });
+    for (let i = 0; i < 4; i++) press('ArrowUp');
+    await eventually(() => expect(isDisabled('Raise effort')).toBe(true));
+    await idle();
+    click('Sonnet 5.6');
+    click('Raise effort');
+    await eventually(() => expect(fake.label).toBe('Model: Sonnet 5.6 High'));
+    expect(message()).toBe('');
   });
 
   test('can be turned round at the top before the last step is done', async () => {

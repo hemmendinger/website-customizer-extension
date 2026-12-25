@@ -47,7 +47,8 @@ export interface Page extends AsyncDisposable {
 export type ColorScheme = 'light' | 'dark';
 
 export type Action =
-  | { readonly type: 'click'; readonly x: number; readonly y: number }
+  /** A click is the other two, one right after the other. */
+  | { readonly type: 'click' | 'mouse down' | 'mouse up'; readonly x: number; readonly y: number }
   | { readonly type: 'press' | 'release'; readonly key: Key };
 
 /** A key as Chrome (`key`, `code`, `keyCode`, `text`) and Firefox (`webdriver`) want it described. */

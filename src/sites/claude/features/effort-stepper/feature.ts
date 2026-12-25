@@ -62,8 +62,8 @@ export const effortStepper = defineFeature<ClaudePage, EffortStepperOptions>(
 
     /** Presses that come in while the menu is busy are added up, so that it opens once more and not once each. */
     const step = (direction: Direction, gesture: Gesture) => {
-      // While a change is under way, nobody knows yet where the end is.
-      const obstacle = isWorking ? null : obstacleTo(direction);
+      // While a change is under way, also one of the model, nobody knows yet where the end is.
+      const obstacle = page.models.isBusy ? null : obstacleTo(direction);
       if (obstacle !== null) {
         page.toolbar.say(obstacle);
         return;

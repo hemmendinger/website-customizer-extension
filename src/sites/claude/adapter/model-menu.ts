@@ -36,6 +36,8 @@ export type FindModel = <T extends { readonly name: string }>(offered: readonly 
  * checks the outcome on the model button. They run one after the other and reject with a `PageProblem`.
  */
 export interface ModelMenu {
+  /** Whether a command is being carried out or waiting. What the model button shows may be out of date then. */
+  readonly isBusy: boolean;
   /** Reads both lists and changes nothing. */
   readLists(gesture: Gesture): Promise<ModelLists>;
   /** `findModel` is asked about the main list, and about "More models" only when it finds nothing there. */
@@ -49,13 +51,19 @@ const CONFIRM_MS = 2000;
 
 export function createModelMenu(driver: MenuDriver): ModelMenu {
   let previous: Promise<unknown> = Promise.resolve();
+  let unfinished = 0;
   const inTurn = <T>(command: () => Promise<T>): Promise<T> => {
-    const result = previous.then(command);
+    unfinished++;
+    const result = previous.then(command).finally(() => unfinished--);
     previous = result.catch(() => undefined);
     return result;
   };
 
   return {
+    get isBusy() {
+      return unfinished > 0;
+    },
+
     readLists: (gesture) =>
       inTurn(() =>
         driver.run(gesture, requireModelButton().button, async (menu) => ({

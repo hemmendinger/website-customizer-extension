@@ -6,8 +6,17 @@
  * `core/toolbar/toolbar.ts` for ours.
  */
 
+let isClicking = false;
+
 export function clickElement(element: HTMLElement): void {
+  isClicking = true;
   element.click();
+  isClicking = false;
+}
+
+/** Whether the event that is being handled right now comes from one of our own clicks. */
+export function isOwnClick(): boolean {
+  return isClicking;
 }
 
 export function focusElement(element: HTMLElement): void {

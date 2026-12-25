@@ -42,12 +42,15 @@ form > fieldset[data-cds="ChatComposer"]
       …                                   permission-mode button and others
 ```
 
-- **Selector:** `button[data-testid="model-selector-dropdown"][aria-haspopup="menu"]`. `aria-expanded` tells
-  whether the menu is open. `aria-controls` holds the menu's id, only while it is open.
+- **Selector:** `button[type="button"][data-testid="model-selector-dropdown"][aria-haspopup="menu"]`.
+  `aria-expanded` tells whether the menu is open. `aria-controls` holds the menu's id, only while it is open.
 - **Label:** `aria-label="Model: Opus 5.6 Medium"`. Two traps: a model without effort levels has no level in
   the label (`Model: Opus 3`), and at Max extra words follow (`Model: Opus 5.6 Max 4× or more usage`). The
   level is therefore found by its name, not by taking the last word.
-- **Menu:** `[role="menu"]` rendered in a portal, `aria-labelledby` = the selector's id.
+- **Menu:** `[role="menu"]` rendered in a portal, `aria-labelledby` = the selector's id. In the new chat it opened
+  below the selector (`data-side="bottom"`, `data-align="end"`).
+- **Library:** Base UI, going by ids such as `base-ui-_r_1r_` and the portal's `data-base-ui-portal`. Its
+  documentation tells what is likely where this record says nothing.
 - **Model rows:** `[role="menuitemradio"][data-model-id="claude-opus-5-6"]`, `aria-checked`. The name is the
   first text in the row; a description may follow.
 - **Submenu rows:** `[role="menuitem"][aria-haspopup="menu"]`, told apart by their text: "Effort …" and
@@ -91,3 +94,5 @@ does, not what the browser or Windows does. For that, see
   `aria-expanded`, not by whether the menu is still there.
 - The cursor's position in a message that already has text.
 - Other site languages. The submenu rows are found by their English text.
+- Whether an invisible layer covers the page while the menu is open, as is the default of Base UI, and whether the
+  menu can open over our toolbar, for example at the bottom of a chat. The code is made for both.

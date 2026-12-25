@@ -109,13 +109,15 @@ async function openPage(
 
   let modifiers = 0;
   const send = (action: Action) => {
-    if (action.type === 'click') {
+    if ('x' in action) {
       const mouse = { x: action.x, y: action.y, modifiers, button: 'left', clickCount: 1 };
-      return [
-        call('Input.dispatchMouseEvent', { ...mouse, type: 'mouseMoved', button: 'none' }),
-        call('Input.dispatchMouseEvent', { ...mouse, type: 'mousePressed' }),
-        call('Input.dispatchMouseEvent', { ...mouse, type: 'mouseReleased' }),
+      const down = [
+        { ...mouse, type: 'mouseMoved', button: 'none' },
+        { ...mouse, type: 'mousePressed' },
       ];
+      const up = [{ ...mouse, type: 'mouseReleased' }];
+      const events = { click: [...down, ...up], 'mouse down': down, 'mouse up': up }[action.type];
+      return events.map((event) => call('Input.dispatchMouseEvent', event));
     }
     const { key, code, keyCode, text } = action.key;
     const isPress = action.type === 'press';

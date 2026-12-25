@@ -33,7 +33,7 @@ these is wrong, a button does nothing and says so. The [checklist](verification-
 | C1  | The shortcut is `Alt+Shift+↑` / `↓`. It was chosen from published lists; **nobody has pressed it on a real keyboard yet.**  | Settings page                                 |
 | C2  | "Set up models" adds one button per family in claude.ai's main list, with version numbers. Each follows the newest version. | Settings page                                 |
 | C3  | The menu flashes open for a moment while a button does its work.                                                            | [ADR 4](adr/0004-drive-the-sites-own-menu.md) |
-| C4  | What you type during that moment (0.1 to 0.2 seconds) is dropped, not typed later.                                          | [ADR 3](adr/0003-safety.md)                   |
+| C4  | What you type during that moment (0.1 to 0.2 seconds) or click in that menu is dropped, not done later.                     | [ADR 3](adr/0003-safety.md)                   |
 | C5  | After three failures in a row a feature turns itself off until the page is loaded again or its settings change.             | `command-runner.ts`                           |
 | C6  | When there is little room, the toolbar scrolls sideways. The arrows stay in sight.                                          | `toolbar.css`                                 |
 | C7  | Settings stay in each browser. They are not synced.                                                                         | `platform/storage.ts`                         |

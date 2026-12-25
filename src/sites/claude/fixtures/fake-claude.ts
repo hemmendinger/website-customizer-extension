@@ -3,13 +3,17 @@
  * a real page. Its markup and behaviour follow docs/research/claude-menu-live-check.md, traps included:
  *
  * - A row that opens a submenu ignores clicks until one frame after its menu has appeared. Clicking it again
- *   closes the submenu.
+ *   closes the submenu. Resting the mouse pointer on it opens the submenu as well.
  * - Picking a row closes the menu, moves the focus to the model button and changes the label a little later.
- * - Pressing the mouse button outside the menu closes it.
  * - At Max the label goes on after the level. Some models have no "Extra", some no levels at all.
  *
- * It is stricter than the real page in one way: any Enter or click that reaches the form is recorded, and Enter
- * sends the message no matter where in the form it comes from.
+ * Where we do not know what the real page does, it does what is hardest for us:
+ *
+ * - While a menu is open, an invisible layer lies over the whole page. That is the default of Base UI, the library
+ *   that the real menu is made with.
+ * - Anything that the mouse does outside the menu closes it.
+ * - Any Enter or click that reaches the form is recorded, and Enter sends the message no matter where in the form
+ *   it comes from.
  *
  * Used by the tests (jsdom) and, with its types stripped, by the smoke test in real browsers.
  */
@@ -179,6 +183,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
     readonly control: HTMLElement;
   }
   const menus: Open[] = [];
+  const layer = make('div', { class: 'layer', role: 'presentation' });
 
   const open = (control: HTMLElement, rows: (isReady: () => boolean) => HTMLElement[]) => {
     if (moods.openingMs === Infinity) return;
@@ -188,6 +193,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
       const id = `menu-${nextId++}`;
       const menu = make('div', { role: 'menu', id, tabindex: '-1', 'aria-labelledby': control.id });
       menu.append(...rows(() => isReady));
+      if (menus.length === 0) portal.append(layer);
       portal.append(menu);
       control.setAttribute('aria-expanded', 'true');
       control.setAttribute('aria-controls', id);
@@ -200,6 +206,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
   const closeLast = () => {
     const last = menus.pop();
     if (last === undefined) return;
+    if (menus.length === 0) layer.remove();
     last.control.setAttribute('aria-expanded', 'false');
     last.control.removeAttribute('aria-controls');
     const disappear = () => {
@@ -288,6 +295,9 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
       if (menus.at(-1)?.control === row) closeLast();
       else if (isReady()) open(row, rows);
     });
+    row.addEventListener('pointerenter', () => {
+      if (menus.at(-1)?.control !== row && isReady()) open(row, rows);
+    });
     return row;
   };
 
@@ -325,14 +335,12 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
     },
     { signal },
   );
-  document.addEventListener(
-    'pointerdown',
-    (event) => {
-      const target = event.target as Node;
-      if (![button, ...menus.map(({ menu }) => menu)].some((part) => part.contains(target))) closeAll();
-    },
-    { signal },
-  );
+  const closeFromOutside = (event: Event) => {
+    const target = event.target as Node;
+    if (![button, ...menus.map(({ menu }) => menu)].some((part) => part.contains(target))) closeAll();
+  };
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'])
+    document.addEventListener(type, closeFromOutside, { signal });
 
   build();
 

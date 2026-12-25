@@ -101,6 +101,50 @@ export const STEPS: readonly Step[] = [
     assert.deepEqual(now.done, ['effort High', 'effort Extra', 'effort Max']);
     claude.assertMessageIsUntouched(now);
   }),
+  step('counts clicks on an arrow although the open menu lies over it', async ({ claude }) => {
+    await claude.write();
+    const { x, y } = await claude.findButton('Raise effort');
+    const click: Action = { type: 'click', x, y };
+    await letMenusCoverThePage(claude);
+    await claude.page.input([click]);
+    await claude.until('the menu lies over the arrows', isToolbarCovered);
+    await claude.page.input([click, click]);
+    const now = await claude.until(
+      'the effort is three levels higher',
+      (state) => state.selection.startsWith('Opus 5.6 Max') && isBackIn('message box', state),
+    );
+    assert.deepEqual(now.done, ['effort High', 'effort Max']);
+    claude.assertMessageIsUntouched(now);
+  }),
+  step('counts a click although the menu comes or goes in the middle of it', async ({ claude }) => {
+    const { page } = claude;
+    await claude.write();
+    const { x, y } = await claude.findButton('Raise effort');
+    await letMenusCoverThePage(claude);
+    // The mouse button goes down on the arrow and comes up on the menu.
+    await page.input([{ type: 'mouse down', x, y }, ...chord(SHORTCUT, KEYS.ArrowUp)]);
+    await claude.until('the menu lies over the arrows', isToolbarCovered);
+    await page.input([{ type: 'mouse up', x, y }]);
+    await claude.until(
+      'the effort is two levels higher',
+      (state) => state.selection === 'Opus 5.6 Extra' && isBackIn('message box', state),
+    );
+    // It goes down on the menu and comes up on the arrow.
+    await page.input(chord(SHORTCUT, KEYS.ArrowDown));
+    await claude.until('the menu lies over the arrows again', isToolbarCovered);
+    await page.input([{ type: 'mouse down', x, y }]);
+    await claude.until(
+      'the effort is one level lower',
+      (state) => state.selection === 'Opus 5.6 High' && isBackIn('message box', state),
+    );
+    await page.input([{ type: 'mouse up', x, y }]);
+    const now = await claude.until(
+      'the effort is one level higher',
+      (state) => state.selection === 'Opus 5.6 Extra' && isBackIn('message box', state),
+    );
+    assert.deepEqual(now.done, ['effort High', 'effort Extra', 'effort High', 'effort Extra']);
+    claude.assertMessageIsUntouched(now);
+  }),
   step('waits for menus that fade out before it gives the focus back', async ({ claude }) => {
     await claude.page.evaluate('void (fake.moods.fadingMs = 200)');
     await claude.write();
@@ -271,6 +315,19 @@ export const STEPS: readonly Step[] = [
 
 function names(buttons: readonly { readonly name: string }[]): string[] {
   return buttons.map(({ name }) => name);
+}
+
+/** So that every click hits a row of a menu until it has faded out. On claude.ai a menu may open over the toolbar. */
+async function letMenusCoverThePage({ page }: ClaudeTab): Promise<void> {
+  await page.evaluate('void (fake.moods.fadingMs = 300)');
+  await page.evaluate(`(() => {
+    const [sheet] = document.styleSheets;
+    sheet.insertRule("[role='menu'] { inset: 0; display: grid }", sheet.cssRules.length);
+  })()`);
+}
+
+function isToolbarCovered({ buttons }: PageState): boolean {
+  return !buttons.some(({ isInReach }) => isInReach);
 }
 
 /** While the browser is between two pages, it does not answer. */

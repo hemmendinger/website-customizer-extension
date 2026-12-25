@@ -71,13 +71,13 @@ export function newGesture(gestures: GestureDesk, owner: AbortSignal = testSigna
 }
 
 /** Everything the browser sends for one click with the mouse, including the change of focus. */
-export function clickWithMouse(target: HTMLElement): void {
-  const options = { bubbles: true, cancelable: true, composed: true, button: 0 };
+export function clickWithMouse(target: HTMLElement, { x, y } = { x: 0, y: 0 }): void {
+  const options = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: x, clientY: y };
   target.dispatchEvent(new MouseEvent('pointerdown', options));
   if (target.dispatchEvent(new MouseEvent('mousedown', options))) target.focus();
   target.dispatchEvent(new MouseEvent('pointerup', options));
   target.dispatchEvent(new MouseEvent('mouseup', options));
-  target.click();
+  target.dispatchEvent(new MouseEvent('click', options));
 }
 
 /** Sends one keyboard event to whatever has the focus. Returns `false` when its default action was cancelled. */

@@ -35,7 +35,7 @@ beforeEach(() => {
   document.body.append(row);
   onCleanUp(() => row.remove());
   // The page listens everywhere: above the toolbar, and early.
-  for (const type of ['click', 'keydown', 'keyup', 'pointerdown', 'mousedown']) {
+  for (const type of ['click', 'keydown', 'keyup', 'pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
     window.addEventListener(type, () => pageHeard.push(`window ${type}`), {
       capture: true,
       signal: env.signal,
@@ -115,7 +115,10 @@ describe('presses', () => {
     expect(pageHeard).toEqual([
       ...['window pointerdown', 'row pointerdown'],
       ...['window mousedown', 'row mousedown'],
+      ...['window pointerup', 'row pointerup'],
+      ...['window mouseup', 'row mouseup'],
     ]);
+    expect(pressed).toEqual(['A']);
   });
 
   test('but not while the open menu is ours', () => {
@@ -150,6 +153,111 @@ describe('presses', () => {
     field.focus();
     clickWithMouse(named('A'));
     expect(document.activeElement).toBe(field);
+  });
+});
+
+describe('presses while something of the page may lie over the toolbar', () => {
+  /** As wide as the page. */
+  let cover: HTMLElement;
+  /** From left to right, 50 px each: "Hidden" has been scrolled out of the toolbar, then come "A" and "B". */
+  const [HIDDEN, A, B, BESIDE] = [75, 125, 175, 225];
+
+  const send = (target: Element, x: number, types: readonly string[], button = 0) => {
+    for (const type of types) {
+      const at = { clientX: x, clientY: 10, button };
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, ...at }));
+    }
+  };
+  const down = (target: Element, x: number) => send(target, x, ['pointerdown', 'mousedown']);
+  const up = (target: Element, x: number) => send(target, x, ['pointerup', 'mouseup']);
+  /** What the browser makes of it when the mouse has hit two different elements. */
+  const clickSomewhereAbove = (x: number) => send(document.body, x, ['click']);
+
+  beforeEach(() => {
+    toolbar.addSection(10, env.signal).show([button('Hidden'), button('A'), button('B')]);
+    cover = document.createElement('div');
+    document.body.append(cover);
+    onCleanUp(() => cover.remove());
+    const place = (element: Element, left: number, width: number) =>
+      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 0, width, 20));
+    place(hosts()[0]!, 100, 100);
+    place(named('Hidden'), 50, 50);
+    place(named('A'), 100, 50);
+    place(named('B'), 150, 50);
+    isMenuOurs = true;
+  });
+
+  test('count by their place, and the page does not notice', () => {
+    for (const x of [A, B]) {
+      down(cover, x);
+      up(cover, x);
+      send(cover, x, ['click']);
+    }
+    expect(pressed).toEqual(['A', 'B']);
+    expect(pageHeard).toEqual([]);
+  });
+
+  test('count when the menu opens before the mouse button is up', () => {
+    down(named('A'), A);
+    up(cover, A);
+    clickSomewhereAbove(A);
+    expect(pressed).toEqual(['A']);
+    expect(pageHeard).toEqual([]);
+  });
+
+  test('count when the menu is gone before the mouse button is up', () => {
+    down(cover, A);
+    isMenuOurs = false;
+    up(named('A'), A);
+    clickSomewhereAbove(A);
+    expect(pressed).toEqual(['A']);
+  });
+
+  test('count once when nothing is in the way', () => {
+    down(named('A'), A);
+    up(named('A'), A);
+    send(named('A'), A, ['click']);
+    expect(pressed).toEqual(['A']);
+    expect(pageHeard).toEqual([]);
+  });
+
+  test('do not count when the mouse goes down on one button and up on another', () => {
+    down(cover, A);
+    up(cover, B);
+    down(cover, BESIDE);
+    up(cover, A);
+    expect(pressed).toEqual([]);
+  });
+
+  test('are forgotten when the mouse goes up beside the toolbar and down again there', () => {
+    down(cover, A);
+    up(cover, BESIDE);
+    down(cover, BESIDE);
+    isMenuOurs = false;
+    up(named('A'), A);
+    expect(pressed).toEqual([]);
+  });
+
+  test('do not count with the right mouse button', () => {
+    send(cover, A, ['pointerdown', 'mousedown', 'pointerup', 'mouseup'], 2);
+    expect(pressed).toEqual([]);
+  });
+
+  test('are the page’s when they are beside the toolbar, or on a button that is out of sight', () => {
+    for (const x of [HIDDEN, BESIDE]) {
+      down(cover, x);
+      up(cover, x);
+    }
+    expect(pressed).toEqual([]);
+    expect(pageHeard.filter((event) => event === 'window pointerdown')).toHaveLength(2);
+  });
+
+  test('are the page’s when the menu is not ours', () => {
+    isMenuOurs = false;
+    down(cover, A);
+    up(cover, A);
+    expect(pressed).toEqual([]);
+    expect(pageHeard).toContain('window pointerdown');
   });
 });
 
@@ -232,7 +340,15 @@ describe('the focus, when the feature it is in', () => {
     named('C').focus();
   });
 
-  test('starts anew, goes to the first of its new buttons', async () => {
+  test('starts anew, stays on the same button', async () => {
+    feature.abort();
+    toolbar.addSection(20, env.signal).show([button('B'), button('C', { face: 'C 2' })]);
+    await Promise.resolve();
+    expect(focused()).toBe('C 2');
+    expect(shown().map((node) => node.tabIndex)).toEqual([-1, -1, 0]);
+  });
+
+  test('starts anew without that button, goes to the first of its new ones', async () => {
     feature.abort();
     toolbar.addSection(20, env.signal).show([button('D'), button('E')]);
     await Promise.resolve();

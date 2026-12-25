@@ -190,6 +190,8 @@ async function openPage(
 
   return {
     async load(url) {
+      // Firefox remembers what is held down, also from a step that has failed.
+      await connection.call('input.releaseActions', target);
       await connection.call('browsingContext.navigate', { ...target, url, wait: 'complete' });
     },
     evaluate: (expression) => evaluate(connection, target, expression),
@@ -230,12 +232,13 @@ async function openPage(
 
 /** Mouse and keyboard move forward together: while one does something, the other pauses. */
 function inputSteps(action: Action): { readonly mouse?: object; readonly key?: object }[] {
-  if (action.type === 'click') {
-    return [
+  if ('x' in action) {
+    const down = [
       { mouse: { type: 'pointerMove', x: action.x, y: action.y } },
       { mouse: { type: 'pointerDown', button: 0 } },
-      { mouse: { type: 'pointerUp', button: 0 } },
     ];
+    const up = [{ mouse: { type: 'pointerUp', button: 0 } }];
+    return { click: [...down, ...up], 'mouse down': down, 'mouse up': up }[action.type];
   }
   return [{ key: { type: action.type === 'press' ? 'keyDown' : 'keyUp', value: action.key.webdriver } }];
 }

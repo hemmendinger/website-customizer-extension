@@ -57,7 +57,7 @@ test('waits until a submenu is ready for clicks', async () => {
 
 test('uses a submenu that the mouse pointer has opened already', async () => {
   await run(async (menu) => {
-    effortRow(menu.root).click();
+    effortRow(menu.root).dispatchEvent(new MouseEvent('pointerenter'));
     await eventually(() => expect(fake.openMenus).toBe(2));
     const submenu = await menu.openSubmenu(effortRow(menu.root));
     await menu.pick(row(submenu, '[data-effort-id="high"]'));
@@ -205,6 +205,26 @@ describe('a menu that opens only after the driver has given up', () => {
     expect(document.activeElement).toBe(fake.editor);
   });
 
+  test('gives the focus back to the place where the user is by then', async () => {
+    const search = document.createElement('input');
+    document.body.append(search);
+    onCleanUp(() => search.remove());
+    search.focus();
+    await pause(3000);
+    expect(fake.seen).toEqual(['click BUTTON', 'click BUTTON']);
+    expect(document.activeElement).toBe(search);
+  });
+
+  test('gets nothing of what the user types before it is closed again', async () => {
+    fake.moods.fadingMs = 200;
+    await eventually(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
+    // A moment later, when it has been noticed.
+    await pause(50);
+    expect(sendKey('keydown', 'Enter')).toBe(false);
+    await pause(1000);
+    expect(sendKey('keydown', 'KeyA')).toBe(true);
+  });
+
   test('is left alone when the user has clicked the button in the meantime', async () => {
     clickWithMouse(fake.modelButton());
     await pause(3000);
@@ -240,6 +260,26 @@ describe('typing', () => {
     await expect(attempt).rejects.toThrow('was closed');
     expect(keysSeen()).toEqual(['keydown Alt']);
     expect(sendKey('keydown', 'KeyS')).toBe(true);
+  });
+});
+
+describe('clicks', () => {
+  test('of the user do nothing in a menu that has just come up under the mouse pointer', async () => {
+    await run(async (menu) => {
+      const submenu = await menu.openSubmenu(effortRow(menu.root));
+      clickWithMouse(row(submenu, '[data-effort-id="max"]'));
+      clickWithMouse(row(menu.root, '[data-model-id="claude-haiku-5-5"]'));
+      await menu.pick(row(submenu, '[data-effort-id="high"]'));
+    });
+    expect(fake.done).toEqual(['effort High']);
+  });
+
+  test('of the user work again in a menu that they have opened', async () => {
+    await run(nothing);
+    clickWithMouse(fake.modelButton());
+    await eventually(() => expect(fake.openMenus).toBe(1));
+    clickWithMouse(row(document.body, '[data-model-id="claude-haiku-5-5"]'));
+    expect(fake.done).toEqual(['model Haiku 5.5']);
   });
 });
 

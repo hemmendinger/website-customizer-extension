@@ -37,7 +37,10 @@ export const modelButtons = defineFeature<ClaudePage, ModelButtonsOptions>(
       const lists = await runCommand(() =>
         page.models.select(gesture, (offered) => resolveChoice(choice, offered)),
       );
-      if (lists !== null) await runCommand(() => changeOptions((now) => learn(now, lists)));
+      // Storing something new starts this feature anew, which would end a click that is still waiting. The next one
+      // reads the lists again anyway.
+      if (lists === null || page.models.isBusy) return;
+      await runCommand(() => changeOptions((now) => learn(now, lists)));
     };
 
     const setUpButton: ToolbarButton = {

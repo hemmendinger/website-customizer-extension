@@ -6,8 +6,8 @@
  * written down here, so it does not depend on which part happened to start first.
  */
 
-/** In the order in which they are offered an event. */
-const LAYERS = ['shortcuts', 'menu-session', 'toolbar'] as const;
+/** In the order in which they are offered an event. The toolbar comes before the menu that may lie over it. */
+const LAYERS = ['shortcuts', 'toolbar', 'menu-session'] as const;
 export type InputLayer = (typeof LAYERS)[number];
 
 /** What one of our parts wants done with an event. */
@@ -29,7 +29,15 @@ export interface InputHub {
 }
 
 const KEY_EVENTS = ['keydown', 'keypress', 'keyup'] as const;
-const MOUSE_EVENTS = ['pointerdown', 'mousedown', 'click', 'auxclick', 'dblclick'] as const;
+const MOUSE_EVENTS = [
+  'pointerdown',
+  'mousedown',
+  'pointerup',
+  'mouseup',
+  'click',
+  'auxclick',
+  'dblclick',
+] as const;
 
 export function createInputHub(signal: AbortSignal): InputHub {
   const layers = new Map(LAYERS.map((layer) => [layer, new Set<InputHandlers>()]));
