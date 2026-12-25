@@ -61,6 +61,14 @@ describe('safety', () => {
     expect(await brokenRules(ACTUATOR, code)).toEqual([rule]);
   });
 
+  test('our own pages may move their focus and fill in their fields, but not click or submit', async () => {
+    for (const filePath of ['src/ui/dom.ts', 'src/entrypoints/popup/popup.ts']) {
+      expect(await brokenRules(filePath, 'field.focus(); field.value = "x";')).toEqual([]);
+      expect(await brokenRules(filePath, 'button.click();')).toEqual(['no-restricted-syntax']);
+      expect(await brokenRules(filePath, 'form.submit();')).toEqual(['no-restricted-syntax']);
+    }
+  });
+
   test.each([
     '// eslint-disable-next-line\n',
     '/* eslint-disable */\n',

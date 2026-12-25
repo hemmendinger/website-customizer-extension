@@ -20,8 +20,8 @@ const forbidCall = (name, message) => ({
 });
 
 /** What the actuator is there for. */
-const ACTUATOR_CALLS = [
-  forbidCall('click', 'Only core/page-actions/actuator.ts may click.'),
+const CLICK = forbidCall('click', 'Only core/page-actions/actuator.ts may click.');
+const MOVE_FOCUS = [
   forbidCall('focus', 'Only core/page-actions/actuator.ts may move the focus.'),
   forbidCall('blur', 'Only core/page-actions/actuator.ts may move the focus.'),
 ];
@@ -46,7 +46,7 @@ const NEVER = [
   },
 ];
 
-/** For page code. The settings page may of course fill in its own form fields. */
+/** For page code. Our own pages may of course fill in their form fields and move the focus. */
 const FIELD_WRITES = [
   {
     selector: "AssignmentExpression[left.property.name='value'][left.object.type!='ThisExpression']",
@@ -131,12 +131,12 @@ export default defineConfig(
         'error',
         { globals: NETWORK, checkGlobalObject: true, globalObjects: ['window', 'self'] },
       ],
-      'no-restricted-syntax': ['error', ...ACTUATOR_CALLS, ...NEVER, ...FIELD_WRITES],
+      'no-restricted-syntax': ['error', CLICK, ...MOVE_FOCUS, ...NEVER, ...FIELD_WRITES],
     },
   },
   {
     files: ['src/{ui,entrypoints/options,entrypoints/popup,sites/*/options}/**/*.ts'],
-    rules: { 'no-restricted-syntax': ['error', ...ACTUATOR_CALLS, ...NEVER] },
+    rules: { 'no-restricted-syntax': ['error', CLICK, ...NEVER] },
   },
   {
     files: ['src/core/page-actions/actuator.ts'],
