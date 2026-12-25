@@ -40,6 +40,8 @@ claude.ai tabs that are open.
 
 ## Work on it
 
+After `npm ci`, run `npm run check` once. It writes `.wxt/`, which the editor and the type checks need.
+
 | Command                      | What it does                                                              |
 | ---------------------------- | ------------------------------------------------------------------------- |
 | `npm run check`              | Format, lint, types, tests, both builds, guards                           |

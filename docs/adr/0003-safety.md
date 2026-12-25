@@ -11,23 +11,29 @@ account. "It works" is not enough; it must be hard to make it do anything else, 
 
 **What it may do is small and in one place.**
 
-- `core/page-actions/actuator.ts` has the only calls that click or move the focus. Nothing types, submits, sends
-  made-up events or uses the network.
+- `core/page-actions/actuator.ts` has the only calls that click on a website or move the focus there. Nothing types,
+  submits, sends made-up events or uses the network.
 - Only the menu driver and our own toolbar may use the actuator. The driver clicks three kinds of elements: a
   menu's button, a row that opens a submenu, and a radio row, the latter two only inside a menu it has opened
   itself. Each is checked again right before the click.
 
 **It acts only because you did something.** Every session costs a _gesture_, which only a real click or key
-press yields, works once, and expires after two seconds. Code that runs by itself has none.
+press yields. It works once, for the feature whose button or shortcut you used, and expires after two seconds or
+when that feature stops. Code that runs by itself has none.
 
 **It stays out of the way.**
 
 - Clicks, Enter and Space on our buttons never reach the page, whose message box could take them as "send".
-- What you type while the menu is open (0.1 to 0.2 seconds) is dropped, so that it cannot land in the menu.
-- Focus goes back to where it was, unless you or the page have moved it since.
+- What you type while the menu is open (0.1 to 0.2 seconds) is dropped, so that it cannot land in the menu. A key
+  that is dropped once stays dropped until you let it go. Otherwise an Enter that is held a little too long would
+  go on repeating into the message box and send the message.
+- Focus goes back to where it was, unless you or the page have moved it since. That happens only when the menu is
+  gone and not merely closing, because the page moves the focus itself at that point.
+- If a menu opens only after we have given up on it, it is closed, unless you have used its button by then.
 
 **When in doubt, it does nothing.** A step that does not work ends the session; there is no second try and no
-other way in. After three faults in a row the feature turns itself off until the page is loaded again.
+other way in. After three faults in a row the feature turns itself off until the page is loaded again or its
+settings change.
 
 **This is checked, not just promised.**
 

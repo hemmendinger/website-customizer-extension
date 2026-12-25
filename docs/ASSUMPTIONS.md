@@ -23,7 +23,8 @@ these is wrong, a button does nothing and says so. The [checklist](verification-
 | B3  | The page has settled 0.3 seconds after it has loaded. The toolbar appears then.                                                                    |
 | B4  | Every page with a message box should have the toolbar, except those about the account: sign-in, settings, upgrade and the like.                    |
 | B5  | A model is known by its name, and the newest is the one with the highest number. "Opus 5.6 Fast" would be a family of its own, not a newer "Opus". |
-| B6  | With animations on, the menu works the same way, only slower. A step may take up to one second.                                                    |
+| B6  | With animations on, the menu works the same way, only slower. A step may take up to one second, fading out up to half a second.                    |
+| B7  | An element right behind the model button survives when the page redraws itself. In the live check, one in front of the button did.                 |
 
 ## C. Chosen for you
 
@@ -33,20 +34,20 @@ these is wrong, a button does nothing and says so. The [checklist](verification-
 | C2  | "Set up models" adds one button per family in claude.ai's main list, with version numbers. Each follows the newest version. | Settings page                                 |
 | C3  | The menu flashes open for a moment while a button does its work.                                                            | [ADR 4](adr/0004-drive-the-sites-own-menu.md) |
 | C4  | What you type during that moment (0.1 to 0.2 seconds) is dropped, not typed later.                                          | [ADR 3](adr/0003-safety.md)                   |
-| C5  | After three failures in a row a feature turns itself off until the page is loaded again.                                    | `command-runner.ts`                           |
-| C6  | When there is little room, the toolbar scrolls sideways.                                                                    | `toolbar.css`                                 |
+| C5  | After three failures in a row a feature turns itself off until the page is loaded again or its settings change.             | `command-runner.ts`                           |
+| C6  | When there is little room, the toolbar scrolls sideways. The arrows stay in sight.                                          | `toolbar.css`                                 |
 | C7  | Settings stay in each browser. They are not synced.                                                                         | `platform/storage.ts`                         |
+| C8  | The toolbar is to the right of claude.ai's model button. There, the arrows stay in place when the button changes its width. | [ADR 4](adr/0004-drive-the-sites-own-menu.md) |
 
-## D. Different from the approved plan
+## D. Different from the plan you approved
 
 |     | Difference                                                             | Why                                                            |
 | --- | ---------------------------------------------------------------------- | -------------------------------------------------------------- |
-| D1  | No stops at the gates.                                                 | You asked to go straight through.                              |
-| D2  | The test page is written by hand instead of captured from claude.ai.   | Nothing from your account has to be in the repository.         |
-| D3  | There is a test in real browsers. The plan had left it out.            | You are not there to try every step, so something else has to. |
-| D4  | The menu is closed with a click, never with Escape.                    | Clicks were enough, and Escape can stop a running reply.       |
-| D5  | Plain `↑` / `↓` do nothing while an arrow button has the focus.        | The shortcut works there too.                                  |
-| D6  | Three more development packages: `@eslint/js`, `@types/node`, `jsdom`. | ESLint, the tools and the page tests need them.                |
+| D1  | The test page is written by hand instead of captured from claude.ai.   | Nothing from your account has to be in the repository.         |
+| D2  | There is a test in real browsers. The plan had left it out.            | You are not there to try every step, so something else has to. |
+| D3  | The menu is closed with a click, never with Escape.                    | Clicks were enough, and Escape can stop a running reply.       |
+| D4  | Plain `↑` / `↓` do nothing while an arrow button has the focus.        | The shortcut works there too.                                  |
+| D5  | Three more development packages: `@eslint/js`, `@types/node`, `jsdom`. | ESLint, the tools and the page tests need them.                |
 
 ## E. Known and accepted
 
@@ -55,3 +56,4 @@ these is wrong, a button does nothing and says so. The [checklist](verification-
 | E1  | `npm audit` lists four advisories in a package that WXT uses while building. Nothing of it is in the extension ([ADR 2](adr/0002-toolchain.md)). |
 | E2  | In Chrome, claude.ai tabs that were open while the extension was loaded or updated need a reload. Firefox takes care of them itself.             |
 | E3  | The shortcut does not work while the focus is inside a frame, such as an artifact.                                                               |
+| E4  | The smoke test starts the installed browsers. While Firefox has an update waiting, starting it would install that, so the test leaves it out.    |

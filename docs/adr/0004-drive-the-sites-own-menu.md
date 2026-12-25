@@ -24,6 +24,10 @@ menu, pick and close it again. Escape and arrow keys are not needed, and Escape 
 **The list of models comes from the menu,** and is read only when you click "Set up models" or a model button. The
 extension has no list of its own that could go out of date.
 
+**The toolbar stands right behind the model button.** That button changes its width with every model and level. The
+row is aligned to the right, so anything in front of the button would move along, and a second click on an arrow
+would hit something else.
+
 ## Consequences
 
 - The menu flashes open for a moment. Hiding it is possible later, but a menu you can see is easier to trust and

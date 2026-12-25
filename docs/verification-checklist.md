@@ -8,8 +8,8 @@ Date: ____ Browser: ____ Version of the extension (`release/BUILD.txt`): ____
 ## First run
 
 - [ ] `release/` is loaded and the claude.ai tab has been reloaded.
-- [ ] A toolbar with **Set up models** and two arrows is left of the model menu in the message box. Nothing else has
-      moved.
+- [ ] A toolbar with **Set up models** and two arrows is right of the model menu in the message box. Nothing else is
+      out of place.
 - [ ] **Set up models** gives one button per model family. The model and the effort are what they were.
 - [ ] The popup shows "Working" for both features. On another website it says that it is not running.
 
@@ -23,7 +23,8 @@ Date: ____ Browser: ____ Version of the extension (`release/BUILD.txt`): ____
 
 ## Effort
 
-- [ ] The arrows go one level up and down and stop at both ends.
+- [ ] The arrows go one level up and down and stop at both ends. The message that then appears moves nothing.
+- [ ] A double click on an arrow goes two levels. The arrows stay under the mouse pointer.
 - [ ] `Alt+Shift+↑` and `Alt+Shift+↓` do the same while you are typing. Quick presses add up.
 - [ ] After the shortcut, let go of **Shift first, then Alt**, and type. The text goes into the message box, not to the
       browser's menu. _(Chrome on Windows is the one to watch.)_
@@ -34,7 +35,8 @@ Date: ____ Browser: ____ Version of the extension (`release/BUILD.txt`): ____
 - [ ] An existing chat, a project page, and after going from one chat to another: one toolbar each time.
 - [ ] While a reply is being written: the buttons work, or say why not. The reply goes on.
 - [ ] Dark theme.
-- [ ] If your system shows animations: the same with animations on.
+- [ ] With the system's animations on (the live check had them off): after a click on a model button, the menu
+      closes and you can type on in the message box.
 
 ## Turning it off
 
