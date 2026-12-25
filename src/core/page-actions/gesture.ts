@@ -11,31 +11,43 @@ export interface Gesture {
 }
 
 export interface GestureDesk {
-  /** `null` unless the browser itself produced the event, which a page's script cannot fake. */
-  accept(event: Event): Gesture | null;
-  /** `true` once per gesture, and only shortly after it. */
-  redeem(gesture: Gesture): boolean;
-  isFromUser(event: Event): boolean;
+  /**
+   * Trades a click or key press for a gesture. `null` when a script made the event up.
+   * `owner` is the signal of the feature that was asked for something. Once it aborts, the gesture is void.
+   */
+  accept(event: Event, owner: AbortSignal): Gesture | null;
+  /**
+   * Takes a gesture back: once, and only shortly after it was made. Returns its owner, because what is done in
+   * return has to end with the feature that wanted it. `null` when the gesture is not good any more.
+   */
+  redeem(gesture: Gesture): AbortSignal | null;
 }
 
 /** Long enough to wait for an earlier command to finish, too short to surprise anyone. */
 const LIFETIME_MS = 2000;
 
-/** Tests replace `isFromUser`, because made-up events are all they can send. */
-export function createGestureDesk(isFromUser: (event: Event) => boolean): GestureDesk {
-  const acceptedAt = new WeakMap<Gesture, number>();
+/**
+ * `isAlive` says whether the extension is still there: after a reload, its old script lives on in open pages.
+ * Only tests replace `isFromBrowser`, because events that a script made up are all they can send.
+ */
+export function createGestureDesk(
+  isAlive: () => boolean,
+  isFromBrowser: (event: Event) => boolean = (event) => event.isTrusted,
+): GestureDesk {
+  const accepted = new WeakMap<Gesture, { readonly at: number; readonly owner: AbortSignal }>();
   return {
-    isFromUser,
-    accept(event) {
-      if (!isFromUser(event)) return null;
+    accept(event, owner) {
+      if (!isFromBrowser(event) || !isAlive()) return null;
       const gesture = {} as Gesture;
-      acceptedAt.set(gesture, performance.now());
+      accepted.set(gesture, { at: performance.now(), owner });
       return gesture;
     },
     redeem(gesture) {
-      const at = acceptedAt.get(gesture);
-      acceptedAt.delete(gesture);
-      return at !== undefined && performance.now() - at <= LIFETIME_MS;
+      const entry = accepted.get(gesture);
+      accepted.delete(gesture);
+      const isGood =
+        entry !== undefined && !entry.owner.aborted && performance.now() - entry.at <= LIFETIME_MS;
+      return isGood ? entry.owner : null;
     },
   };
 }

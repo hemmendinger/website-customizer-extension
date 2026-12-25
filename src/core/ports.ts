@@ -8,7 +8,7 @@ export interface StoragePort {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
   /** Reports every write, whichever page made it. It may also report writes that changed nothing. */
-  watch(listener: (key: string, value: unknown) => void, signal: AbortSignal): void;
+  watch(listener: (key: string) => void, signal: AbortSignal): void;
 }
 
 /** The page's address. Sites such as claude.ai change it without loading a new document. */

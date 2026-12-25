@@ -1,4 +1,4 @@
-import type { InputHub } from '../dom/input-hub.ts';
+import type { InputHub, Verdict } from '../dom/input-hub.ts';
 import { focusElement } from '../page-actions/actuator.ts';
 import type { Gesture, GestureDesk } from '../page-actions/gesture.ts';
 import css from './toolbar.css?inline';
@@ -12,12 +12,13 @@ import css from './toolbar.css?inline';
  * - Clicks, Enter and Space on our buttons are kept from the page, whose message box might take them for its own.
  * - A mouse click leaves the focus where it is, so the user can go on typing.
  * - For the keyboard it is one tab stop with arrow keys inside, as the ARIA toolbar pattern asks for.
+ * - The focus stays in the toolbar when a feature starts anew with other buttons.
  */
 export interface Toolbar {
-  /** Reserves a place in the toolbar. Sections appear in the order of their numbers. */
-  addSection(order: number, signal: AbortSignal): ToolbarSection;
-  /** Puts the toolbar in front of an element of the page, or takes it off the page. */
-  placeBefore(anchor: Element | null): void;
+  /** Reserves a place for a feature. Sections appear in the order of their numbers and go when `owner` aborts. */
+  addSection(order: number, owner: AbortSignal): ToolbarSection;
+  /** Puts the toolbar behind an element of the page, or takes it off the page. */
+  placeAfter(anchor: Element | null): void;
   /** Whether it is on the page right now. */
   readonly isPlaced: boolean;
   /** Shows a short message for a few seconds. Screen readers announce it. */
@@ -31,33 +32,36 @@ export interface ToolbarSection {
 export interface ToolbarButton {
   /** Tells buttons of a section apart from one `show` to the next, so that a focused button keeps the focus. */
   readonly key: string;
-  readonly face: string | { readonly icon: ToolbarIcon; readonly name: string };
+  /** A text, or else an icon (an SVG path in a box of 16 by 16) and what it is called. */
+  readonly face: string | { readonly icon: string; readonly name: string };
   readonly hint?: string;
   /** For buttons that are on or off. */
   readonly isPressed?: boolean;
-  /** Stays reachable with the keyboard, so that the hint can say why. */
+  /** Looks disabled, but can still be reached and pressed. The feature then says why nothing happens. */
   readonly isDisabled?: boolean;
   readonly onPress: (gesture: Gesture) => void;
 }
-
-const ICONS = {
-  'arrow-up': 'M8 13V3M4 7l4-4 4 4',
-  'arrow-down': 'M8 3v10M4 9l4 4 4-4',
-} as const;
-export type ToolbarIcon = keyof typeof ICONS;
 
 /** Also how leftovers of an earlier instance are recognised. */
 export const TOOLBAR_TAG = 'website-customizer-toolbar';
 const MESSAGE_MS = 5000;
 
-export function createToolbar(env: {
+export function createToolbar({
+  label,
+  input,
+  gestures,
+  isMenuOurs,
+  signal,
+}: {
   readonly label: string;
   readonly input: InputHub;
   readonly gestures: GestureDesk;
+  /** Whether we have a menu of the page open. The page would close it at the first press beside it. */
+  readonly isMenuOurs: () => boolean;
   readonly signal: AbortSignal;
 }): Toolbar {
-  const { label, input, gestures, signal } = env;
-  const current = new WeakMap<Element, ToolbarButton>();
+  /** What each button stands for, and the feature it belongs to. */
+  const assigned = new WeakMap<Element, { readonly button: ToolbarButton; readonly owner: AbortSignal }>();
   let messageTimer: ReturnType<typeof setTimeout> | undefined;
 
   // After an extension reload, the toolbar of the previous instance may still be on the page.
@@ -68,9 +72,12 @@ export function createToolbar(env: {
   const style = document.createElement('style');
   style.textContent = css;
   const bar = element('div', 'buttons', { role: 'toolbar', 'aria-label': label });
+  // Firefox would make it a tab stop of its own as soon as there is something to scroll.
+  const scroller = element('div', 'scroller', { tabindex: '-1' });
+  scroller.append(bar);
   const bubble = element('div', 'bubble', { popover: 'manual', 'aria-hidden': 'true' });
   const announcement = element('div', 'announcement', { role: 'status' });
-  root.append(style, bar, bubble, announcement);
+  root.append(style, scroller, bubble, announcement);
 
   const allButtons = () => [...bar.querySelectorAll('button')];
   /** Exactly one button can be reached with Tab: the one used last, or else the first. */
@@ -84,41 +91,45 @@ export function createToolbar(env: {
     return path.includes(host) ? (allButtons().find((button) => path.includes(button)) ?? null) : null;
   };
 
-  const onKey = (event: KeyboardEvent): boolean => {
-    const button = buttonOf(event);
-    if (button === null) return false;
-    if (event.key === 'Enter' || event.key === ' ') {
-      // The browser turns these into a click on the button, which arrives below. Holding the key is one press.
-      if (event.repeat) event.preventDefault();
-      return true;
-    }
-    if (event.type !== 'keydown' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
-      return false;
-    const next = neighbour(allButtons(), button, event.key);
-    if (next === undefined) return false;
-    event.preventDefault();
+  const moveFocus = (next: HTMLElement) => {
     setTabStop(next);
     focusElement(next);
-    return true;
+    // In a narrow window some of the buttons are out of sight.
+    next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
 
-  const onMouse = (event: MouseEvent): boolean => {
-    if (!event.composedPath().includes(host)) return false;
-    if (event.type === 'mousedown') {
-      // Leaves the focus alone. The page may see this one: it closes menus that are open elsewhere.
-      event.preventDefault();
-      return false;
-    }
-    const button = event.type === 'click' ? buttonOf(event) : null;
-    const pressed = button === null ? undefined : current.get(button);
-    if (button !== null && pressed !== undefined && pressed.isDisabled !== true) {
-      const gesture = gestures.accept(event);
-      if (gesture !== null) {
-        setTabStop(button);
-        pressed.onPress(gesture);
-      }
-    }
-    return true;
+  const onKey = (event: KeyboardEvent): Verdict => {
+    const button = buttonOf(event);
+    if (button === null) return 'pass';
+    // The browser turns these into a click on the button, which arrives below. Holding the key is one press.
+    if (event.key === 'Enter' || event.key === ' ') return event.repeat ? 'swallow' : 'keep';
+    if (event.type !== 'keydown' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey)
+      return 'pass';
+    const next = neighbour(allButtons(), button, event.key);
+    if (next === undefined) return 'pass';
+    moveFocus(next);
+    // Cancelled here and not swallowed, so that a held key moves on and on.
+    event.preventDefault();
+    return 'keep';
+  };
+
+  const press = (event: MouseEvent) => {
+    const node = buttonOf(event);
+    const entry = node && assigned.get(node);
+    const gesture = entry && gestures.accept(event, entry.owner);
+    if (!gesture) return;
+    setTabStop(node);
+    entry.button.onPress(gesture);
+  };
+
+  const onMouse = (event: MouseEvent): Verdict => {
+    if (!event.composedPath().includes(host)) return 'pass';
+    // Leaves the focus where it is.
+    if (event.type === 'mousedown') event.preventDefault();
+    // Normally the page may see that the mouse went down here: it closes menus that the user has left open.
+    if (event.type === 'mousedown' || event.type === 'pointerdown') return isMenuOurs() ? 'keep' : 'pass';
+    if (event.type === 'click') press(event);
+    return 'keep';
   };
 
   input.handle('toolbar', { key: onKey, mouse: onMouse }, signal);
@@ -135,11 +146,11 @@ export function createToolbar(env: {
     get isPlaced() {
       return host.isConnected;
     },
-    placeBefore(anchor) {
+    placeAfter(anchor) {
       if (signal.aborted) return;
       if (anchor === null) host.remove();
       // Anywhere in the same row will do: the page may put something of its own in between.
-      else if (host.parentNode !== anchor.parentNode) anchor.before(host);
+      else if (host.parentNode !== anchor.parentNode) anchor.after(host);
     },
     say(text) {
       clearTimeout(messageTimer);
@@ -151,15 +162,24 @@ export function createToolbar(env: {
         announcement.textContent = '';
       }, MESSAGE_MS);
     },
-    addSection(order, until) {
+    addSection(order, owner) {
       const section = element('div', 'section', { 'data-order': String(order) });
       const later = [...bar.children].find((other) => Number(other.getAttribute('data-order')) > order);
-      if (!until.aborted) bar.insertBefore(section, later ?? null);
-      until.addEventListener(
+      if (!owner.aborted) bar.insertBefore(section, later ?? null);
+      owner.addEventListener(
         'abort',
         () => {
+          const hadFocus = section.contains(root.activeElement);
           section.remove();
           setTabStop(null);
+          if (!hadFocus) return;
+          // A feature that starts anew puts its buttons back right away. The focus belongs there, or else at
+          // least in the toolbar.
+          queueMicrotask(() => {
+            const successor = bar.querySelector<HTMLElement>(`[data-order="${String(order)}"] button`);
+            const next = successor ?? allButtons()[0];
+            if (next !== undefined) moveFocus(next);
+          });
         },
         { once: true },
       );
@@ -176,7 +196,7 @@ export function createToolbar(env: {
           buttons.forEach((button, index) => {
             const node = elements.get(button.key) ?? document.createElement('button');
             elements.set(button.key, node);
-            current.set(node, button);
+            assigned.set(node, { button, owner });
             paint(node, button);
             // Moving a button would cost it the focus, so only move those that are out of place.
             if (section.children[index] !== node) section.insertBefore(node, section.children[index] ?? null);
@@ -193,7 +213,7 @@ function paint(node: HTMLButtonElement, { face, hint, isPressed, isDisabled }: T
   if (typeof face === 'string') {
     if (node.textContent !== face) node.textContent = face;
   } else {
-    if (node.childElementCount === 0) node.append(icon(face.icon));
+    if (node.querySelector('path')?.getAttribute('d') !== face.icon) node.replaceChildren(draw(face.icon));
     node.setAttribute('aria-label', face.name);
   }
   setOrRemove(node, 'title', hint);
@@ -217,12 +237,12 @@ function neighbour(buttons: readonly HTMLElement[], from: HTMLElement, key: stri
   }
 }
 
-function icon(name: ToolbarIcon): SVGSVGElement {
+function draw(icon: string): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 16 16');
   svg.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', ICONS[name]);
+  path.setAttribute('d', icon);
   svg.append(path);
   return svg;
 }

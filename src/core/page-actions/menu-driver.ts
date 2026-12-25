@@ -17,8 +17,11 @@ import { PageProblem } from './page-problem.ts';
  * - When a step does not work, it stops and closes the menu. It does not try again or try something else.
  */
 export interface MenuDriver {
+  /** Whether a session is running. The page's menu may be open then, and it is ours. */
+  readonly isBusy: boolean;
   /**
    * Opens the menu behind `button`, hands it to `task`, and afterwards closes it and puts the focus back.
+   * Ends early when the owner of the gesture stops or the user leaves the tab.
    * Rejects with a `PageProblem` when a step does not work.
    */
   run<T>(gesture: Gesture, button: HTMLElement, task: (menu: MenuSession) => Promise<T>): Promise<T>;
@@ -36,39 +39,53 @@ const BUTTON = 'button[type="button"][aria-haspopup="menu"]';
 const SUBMENU_ROW = '[role="menuitem"][aria-haspopup="menu"]';
 const RADIO_ROW = '[role="menuitemradio"]';
 const MENU = '[role="menu"]';
+const MODIFIER_KEYS = ['Alt', 'AltGraph', 'Control', 'Meta', 'Shift'];
 
 /** For one step. claude.ai took less than 100 ms for each. */
 const STEP_MS = 1000;
+/** Fading out included, for sites that do that. */
 const CLOSE_MS = 500;
 /** The limit for a whole session, because typing is held back while one runs. */
 const SESSION_MS = 4000;
+/** How long to look out for a menu that did not open in time. */
+const LATE_MS = 10_000;
 
-export function createMenuDriver(env: {
+export function createMenuDriver({
+  input,
+  gestures,
+}: {
   readonly input: InputHub;
   readonly gestures: GestureDesk;
-  readonly signal: AbortSignal;
 }): MenuDriver {
-  const { input, gestures } = env;
   let isBusy = false;
 
   return {
+    get isBusy() {
+      return isBusy;
+    },
+
     async run(gesture, button, task) {
       if (isBusy) throw new PageProblem('The previous change is still being made.', { isFault: false });
-      if (!gestures.redeem(gesture))
-        throw new PageProblem('That took too long. Try again.', { isFault: false });
+      const owner = gestures.redeem(gesture);
+      if (owner === null) throw new PageProblem('That took too long. Try again.', { isFault: false });
+      if (document.hidden) throw interrupted();
       if (!button.matches(BUTTON) || !button.isConnected || isDisabled(button) || isOpen(button)) {
         throw new PageProblem('The menu cannot be opened right now.', { isFault: false });
       }
 
       isBusy = true;
-      const session = new AbortController();
-      const signal = AbortSignal.any([session.signal, env.signal]);
-      const timeLimit = setTimeout(() => session.abort(), SESSION_MS);
       const focusBefore = focusedElement();
-      holdBackTyping(input, gestures, signal);
+      const opened = new Set<HTMLElement>();
+
+      // Until everything is as it was before, not only until the task is done.
+      const typing = new AbortController();
+      holdBackTyping(input, typing.signal);
+
+      const session = new AbortController();
+      const signal = AbortSignal.any([session.signal, owner]);
+      const timeLimit = setTimeout(() => session.abort(), SESSION_MS);
       document.addEventListener('visibilitychange', () => session.abort(), { signal });
 
-      const opened = new Set<HTMLElement>();
       try {
         const root = await openMenu(button, signal);
         opened.add(root);
@@ -95,11 +112,16 @@ export function createMenuDriver(env: {
           },
         });
       } finally {
-        await closeMenu(button);
-        await giveFocusBack(focusBefore, button, opened);
         clearTimeout(timeLimit);
         session.abort();
-        isBusy = false;
+        try {
+          await leaveMenu(button, opened, focusBefore);
+        } finally {
+          // Whatever happens, the user must be able to type again.
+          typing.abort();
+          isBusy = false;
+        }
+        if (opened.size === 0) void leaveLateMenu(button, focusBefore);
       }
     },
   };
@@ -117,11 +139,40 @@ async function openMenu(control: HTMLElement, signal: AbortSignal): Promise<HTML
   return menu;
 }
 
-/** Closes the menu if it is still open. Clicking its button does that; Escape could also stop a running reply. */
-async function closeMenu(button: HTMLElement): Promise<void> {
-  if (!isOpen(button) || isDisabled(button)) return;
-  clickElement(button);
-  await waitFor(() => !isOpen(button), CLOSE_MS);
+/** Leaves the page as it was: the menu closed, and the focus where the user had it. */
+async function leaveMenu(
+  button: HTMLElement,
+  opened: ReadonlySet<HTMLElement>,
+  focusBefore: HTMLElement | null,
+): Promise<void> {
+  // Clicking the button closes the menu. Escape would do so too, but might also stop a reply being written.
+  if (isOpen(button) && !isDisabled(button)) clickElement(button);
+  // A menu may need a moment to fade out, and only when it is gone does the page move the focus to the button.
+  await waitFor(() => !isOpen(button) && [...opened].every((menu) => !menu.isConnected), CLOSE_MS);
+  await settle();
+
+  const focus = focusedElement();
+  const isWhereTheMenuLeftIt =
+    focus === null || focus === button || [...opened].some((menu) => menu.contains(focus));
+  // Otherwise the user, or a dialog of the page, has taken it since.
+  if (!isWhereTheMenuLeftIt) return;
+  if (focusBefore?.isConnected === true) focusElement(focusBefore);
+  else if (focus === button) blurElement(button);
+}
+
+/**
+ * The page may open the menu only after we have given up on it. Then it would just sit there and catch what the
+ * user types. So look out for it for a while, but not once somebody else has used the button.
+ */
+async function leaveLateMenu(button: HTMLElement, focusBefore: HTMLElement | null): Promise<void> {
+  const lookout = new AbortController();
+  const { signal } = lookout;
+  for (const type of ['pointerdown', 'keydown', 'click']) {
+    button.addEventListener(type, () => lookout.abort(), { capture: true, signal });
+  }
+  const menu = await waitFor(() => menuOf(button), LATE_MS, signal);
+  lookout.abort();
+  if (menu !== null) await leaveMenu(button, new Set([menu]), focusBefore);
 }
 
 /** The menu that an element says it controls, or `null` while that menu is closed. */
@@ -144,30 +195,12 @@ function isDisabled(element: HTMLElement): boolean {
 }
 
 /** Keeps what the user types during a session from ending up in the menu. Modifier keys do no harm. */
-function holdBackTyping(input: InputHub, gestures: GestureDesk, signal: AbortSignal): void {
-  const modifiers = ['Alt', 'AltGraph', 'Control', 'Meta', 'Shift'];
-  const key = (event: KeyboardEvent): boolean => {
-    if (modifiers.includes(event.key) || !gestures.isFromUser(event)) return false;
-    event.preventDefault();
-    return true;
-  };
-  input.handle('menu-session', { key }, signal);
-}
-
-/** The page moves the focus to the menu's button as the menu closes. Puts it back where the user had it. */
-async function giveFocusBack(
-  before: HTMLElement | null,
-  button: HTMLElement,
-  opened: ReadonlySet<HTMLElement>,
-): Promise<void> {
-  await settle();
-  const now = focusedElement();
-  const isWhereTheMenuLeftIt =
-    now === null || now === button || [...opened].some((menu) => menu.contains(now));
-  // Otherwise the user, or a dialog of the page, has taken it since.
-  if (!isWhereTheMenuLeftIt) return;
-  if (before?.isConnected === true) focusElement(before);
-  else if (now === button) blurElement(button);
+function holdBackTyping(input: InputHub, signal: AbortSignal): void {
+  input.handle(
+    'menu-session',
+    { key: ({ key }) => (MODIFIER_KEYS.includes(key) ? 'pass' : 'swallow') },
+    signal,
+  );
 }
 
 /** The focused element, looking into our own toolbar as well. `null` when nothing in particular has the focus. */

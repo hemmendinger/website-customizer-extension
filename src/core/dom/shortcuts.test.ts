@@ -103,6 +103,6 @@ test('leaves all keys to the page while it is not active', () => {
 
 test('describeCombo', () => {
   expect(describeCombo({ code: 'ArrowUp', alt: true, shift: true })).toBe('Alt+Shift+↑');
-  expect(describeCombo({ code: 'PageDown', ctrl: true })).toBe('Ctrl+Page Down');
+  expect(describeCombo({ code: 'PageDown', alt: true })).toBe('Alt+Page Down');
   expect(describeCombo({ code: 'F2' })).toBe('F2');
 });

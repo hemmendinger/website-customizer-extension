@@ -12,4 +12,6 @@ Object.assign(HTMLElement.prototype, {
   hidePopover(this: HTMLElement) {
     this.removeAttribute(OPEN_POPOVER);
   },
+  /** jsdom lays nothing out, so there is nothing to scroll either. */
+  scrollIntoView: () => undefined,
 });

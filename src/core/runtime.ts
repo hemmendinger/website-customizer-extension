@@ -28,6 +28,8 @@ interface Slot<P> {
   readonly feature: Feature<P>;
   /** `null` until the settings have been read. */
   stored: StoredFeature | null;
+  /** The latest reading of the settings. One that began earlier but takes longer does not count any more. */
+  reading: Promise<StoredFeature> | null;
   health: Health;
   run: AbortController | null;
   /** It stopped itself. Changing its settings or loading the page again gives it another chance. */
@@ -39,6 +41,7 @@ export function runSite<P>(site: SiteDefinition<P>, env: RuntimeEnv): SiteRuntim
   const slots = site.features.map((feature): Slot<P> => ({
     feature,
     stored: null,
+    reading: null,
     health: { state: 'idle', reason: 'Starting.' },
     run: null,
     hasFailed: false,
@@ -141,35 +144,44 @@ export function runSite<P>(site: SiteDefinition<P>, env: RuntimeEnv): SiteRuntim
     update();
   };
 
+  /** Reads the settings of a feature. If they have changed, the feature starts anew. */
+  const refresh = async (slot: Slot<P>) => {
+    const reading = settings.read(slot.feature.info.id);
+    slot.reading = reading;
+    const isLatest = () => slot.reading === reading && !signal.aborted;
+    try {
+      const stored = await reading;
+      // Browsers may also report writes that changed nothing.
+      if (!isLatest() || JSON.stringify(slot.stored) === JSON.stringify(stored)) return;
+      slot.stored = stored;
+    } catch (error) {
+      if (isLatest()) fail(slot, 'The settings could not be read.', error);
+      return;
+    }
+    slot.hasFailed = false;
+    stop(slot);
+    update();
+  };
+
+  const refreshAll = () => {
+    for (const slot of slots) void refresh(slot);
+  };
+
   address.watch((next) => {
     isActive = site.isActiveOn(next);
     update();
   }, signal);
 
-  settings.watch((featureId, next) => {
+  settings.watch((featureId) => {
     const slot = slots.find(({ feature }) => feature.info.id === featureId);
-    // Browsers may also report writes that changed nothing.
-    if (slot === undefined || JSON.stringify(slot.stored) === JSON.stringify(next)) return;
-    slot.stored = next;
-    slot.hasFailed = false;
-    stop(slot);
-    update();
+    if (slot !== undefined) void refresh(slot);
   }, signal);
 
+  // A page that the browser kept while the user was elsewhere has heard of no change in the meantime.
+  window.addEventListener('pageshow', ({ persisted }) => persisted && refreshAll(), { signal });
   signal.addEventListener('abort', update, { once: true });
 
-  for (const slot of slots) {
-    settings
-      .read(slot.feature.info.id)
-      .then((stored) => {
-        // A change that came in while we were reading is newer.
-        slot.stored ??= stored;
-        update();
-      })
-      .catch((error: unknown) => {
-        if (!signal.aborted) fail(slot, 'The settings could not be read.', error);
-      });
-  }
+  refreshAll();
   update();
 
   return {

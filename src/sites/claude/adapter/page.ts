@@ -31,8 +31,15 @@ const PLACEMENT_WINDOW_MS = 10_000;
 export function openClaudePage({ input, gestures, signal }: PageEnv): ClaudePage {
   const selection = new Cell<Selection | null>(null, isSameSelection);
   const trouble = new Cell<string | null>(null);
-  const toolbar = createToolbar({ label: 'Model and effort', input, gestures, signal });
-  const models = createModelMenu(createMenuDriver({ input, gestures, signal }));
+  const driver = createMenuDriver({ input, gestures });
+  const models = createModelMenu(driver);
+  const toolbar = createToolbar({
+    label: 'Model and effort',
+    input,
+    gestures,
+    isMenuOurs: () => driver.isBusy,
+    signal,
+  });
 
   let watched: HTMLElement | null = null;
   const readButton = () => selection.set(watched && readSelection(watched));
@@ -46,7 +53,9 @@ export function openClaudePage({ input, gestures, signal }: PageEnv): ClaudePage
       placements = [...placements.filter((at) => now - at < PLACEMENT_WINDOW_MS), now];
       if (placements.length > MAX_PLACEMENTS) trouble.set('claude.ai keeps removing the toolbar.');
     }
-    toolbar.placeBefore(trouble.value === null ? button : null);
+    // Behind the model button, because that one changes its width with every model and level. In front of it,
+    // the arrows would move away from under the mouse pointer.
+    toolbar.placeAfter(trouble.value === null ? button : null);
   };
 
   const onCheck = (button: HTMLElement | null) => {

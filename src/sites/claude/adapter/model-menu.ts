@@ -28,8 +28,8 @@ export interface EffortResult {
   readonly hasChanged: boolean;
 }
 
-/** Finds the wanted row among those on offer. */
-export type Pick = <T extends { readonly name: string }>(offered: readonly T[]) => T | undefined;
+/** Finds the wanted model among those on offer. */
+export type FindModel = <T extends { readonly name: string }>(offered: readonly T[]) => T | undefined;
 
 /**
  * The commands of claude.ai's model menu. Each needs a gesture, opens the site's own menu for a moment and
@@ -38,8 +38,8 @@ export type Pick = <T extends { readonly name: string }>(offered: readonly T[]) 
 export interface ModelMenu {
   /** Reads both lists and changes nothing. */
   readLists(gesture: Gesture): Promise<ModelLists>;
-  /** `pick` is asked about the main list first, and about "More models" only when it finds nothing there. */
-  select(gesture: Gesture, pick: Pick): Promise<ModelLists>;
+  /** `findModel` is asked about the main list, and about "More models" only when it finds nothing there. */
+  select(gesture: Gesture, findModel: FindModel): Promise<ModelLists>;
   /** Goes up (or down, when negative) by a number of levels and stops at the ends. */
   stepEffort(gesture: Gesture, steps: number): Promise<EffortResult>;
 }
@@ -64,15 +64,15 @@ export function createModelMenu(driver: MenuDriver): ModelMenu {
         })),
       ),
 
-    select: (gesture, pick) =>
+    select: (gesture, findModel) =>
       inTurn(async () => {
         const { lists, picked } = await driver.run(gesture, requireModelButton().button, async (menu) => {
           const main = requireModelRows(menu.root);
-          let row = pick(main);
+          let row = findModel(main);
           let more: Row[] | null = null;
           if (row === undefined) {
             more = await openMoreModels(menu);
-            row = pick(more);
+            row = findModel(more);
           }
           if (row === undefined)
             throw new PageProblem('claude.ai does not list this model.', { isFault: false });

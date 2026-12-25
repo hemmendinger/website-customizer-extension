@@ -6,7 +6,7 @@ import type { ClaudePage } from '../../adapter/page.ts';
 import { createCommandRunner } from '../command-runner.ts';
 import { type EffortShortcut, type EffortStepperOptions, effortStepperInfo } from './settings.ts';
 
-/** Right of the model buttons, next to the site's own menu button. */
+/** Right of the model buttons. */
 const TOOLBAR_ORDER = 20;
 
 const KEYS: Record<EffortShortcut, { readonly up: KeyCombo; readonly down: KeyCombo } | null> = {
@@ -18,6 +18,9 @@ const KEYS: Record<EffortShortcut, { readonly up: KeyCombo; readonly down: KeyCo
   'alt-page-keys': { up: { code: 'PageUp', alt: true }, down: { code: 'PageDown', alt: true } },
   none: null,
 };
+
+const ARROW_UP = 'M8 13V3M4 7l4-4 4 4';
+const ARROW_DOWN = 'M8 3v10M4 9l4 4 4-4';
 
 type Direction = 1 | -1;
 
@@ -45,7 +48,7 @@ export const effortStepper = defineFeature<ClaudePage, EffortStepperOptions>(
         const obstacle = obstacleTo(direction);
         return {
           key: name,
-          face: { icon: direction === 1 ? 'arrow-up' : 'arrow-down', name },
+          face: { icon: direction === 1 ? ARROW_UP : ARROW_DOWN, name },
           hint: obstacle ?? (combo === undefined ? name : `${name} (${describeCombo(combo)})`),
           isDisabled: obstacle !== null,
           onPress: (gesture) => step(direction, gesture),
@@ -59,7 +62,8 @@ export const effortStepper = defineFeature<ClaudePage, EffortStepperOptions>(
 
     /** Presses that come in while the menu is busy are added up, so that it opens once more and not once each. */
     const step = (direction: Direction, gesture: Gesture) => {
-      const obstacle = obstacleTo(direction);
+      // While a change is under way, nobody knows yet where the end is.
+      const obstacle = isWorking ? null : obstacleTo(direction);
       if (obstacle !== null) {
         page.toolbar.say(obstacle);
         return;

@@ -22,8 +22,8 @@ export default defineContentScript({
       address: pageAddress(context),
       settings: createSettings(browserStorage),
       input: createInputHub(signal),
-      // `isValid` turns false once the extension has been reloaded. Asking also shuts this instance down.
-      gestures: createGestureDesk((event) => event.isTrusted && context.isValid),
+      // Turns false once the extension has been reloaded. Asking also shuts this instance down.
+      gestures: createGestureDesk(() => context.isValid),
       signal,
     });
     answerMessages((message) => (isStatusRequest(message) ? site.status() : undefined), signal);

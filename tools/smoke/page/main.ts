@@ -6,7 +6,7 @@ import { installFakeClaude } from '../../../src/sites/claude/fixtures/fake-claud
 export interface PageState {
   /** How many of our toolbars are on the page. */
   readonly toolbars: number;
-  /** Whether the toolbar is in the same row as the model button that is on the page now. */
+  /** Whether the toolbar is right behind the model button that is on the page now. */
   readonly isInPlace: boolean;
   readonly buttons: readonly ButtonState[];
   /** What the toolbar says at the moment. */
@@ -22,7 +22,8 @@ export interface PageState {
   readonly cursor: number | null;
   /** "Opus 5.6 Medium" */
   readonly selection: string;
-  readonly openMenus: number;
+  /** The page's menus, including those that are still fading out. */
+  readonly menus: number;
   /** Key presses that the page saw while one of its menus was open. */
   readonly keysInMenus: readonly string[];
   readonly seen: readonly string[];
@@ -33,6 +34,8 @@ export interface PageState {
 export interface ButtonState {
   readonly name: string;
   readonly isPressed: boolean;
+  /** Whether the mouse would hit it. */
+  readonly isInReach: boolean;
   readonly height: number;
   /** The middle of the button. */
   readonly x: number;
@@ -64,12 +67,36 @@ function nameOf(element: Element | null | undefined): string {
   return element?.getAttribute('aria-label') ?? element?.textContent ?? '';
 }
 
-function buttons(): ButtonState[] {
-  return toolbars().flatMap((toolbar) =>
-    [...(toolbar.shadowRoot?.querySelectorAll('button') ?? [])].map((button) => {
-      const { x, y, width, height } = button.getBoundingClientRect();
-      const isPressed = button.getAttribute('aria-pressed') === 'true';
-      return { name: nameOf(button), isPressed, height, x: x + width / 2, y: y + height / 2 };
+function buttonElements(): HTMLButtonElement[] {
+  return toolbars().flatMap((toolbar) => [...(toolbar.shadowRoot?.querySelectorAll('button') ?? [])]);
+}
+
+function describeButton(button: HTMLButtonElement): ButtonState {
+  const { x: left, y: top, width, height } = button.getBoundingClientRect();
+  const [x, y] = [left + width / 2, top + height / 2];
+  return {
+    name: nameOf(button),
+    isPressed: button.getAttribute('aria-pressed') === 'true',
+    isInReach: (button.getRootNode() as ShadowRoot).elementFromPoint(x, y) === button,
+    height,
+    x,
+    y,
+  };
+}
+
+/** What a script of the page could try: it makes up a click on one of our buttons, and our shortcut. */
+function makeUpInput(buttonName: string): void {
+  const options = { bubbles: true, cancelable: true, composed: true };
+  const button = buttonElements().find((each) => nameOf(each) === buttonName);
+  button?.click();
+  button?.dispatchEvent(new PointerEvent('click', options));
+  fake.editor.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      ...options,
+      key: 'ArrowUp',
+      code: 'ArrowUp',
+      altKey: true,
+      shiftKey: true,
     }),
   );
 }
@@ -94,8 +121,8 @@ function cursor(): number | null {
 function state(): PageState {
   return {
     toolbars: toolbars().length,
-    isInPlace: toolbars().some((toolbar) => toolbar.parentNode === fake.modelButton().parentNode),
-    buttons: buttons(),
+    isInPlace: toolbars().some((toolbar) => toolbar === fake.modelButton().nextElementSibling),
+    buttons: buttonElements().map(describeButton),
     message: toolbars()[0]?.shadowRoot?.querySelector(':popover-open')?.textContent ?? '',
     boxSize: sizeOf(document.querySelector('fieldset')),
     boxSizeAtStart,
@@ -104,7 +131,7 @@ function state(): PageState {
     text: fake.editor.textContent,
     cursor: cursor(),
     selection: fake.label.replace('Model: ', ''),
-    openMenus: fake.openMenus,
+    menus: document.querySelectorAll('[role="menu"]').length,
     keysInMenus,
     seen: fake.seen,
     done: fake.done,
@@ -112,4 +139,4 @@ function state(): PageState {
   };
 }
 
-Object.assign(window, { fake, state });
+Object.assign(window, { fake, state, makeUpInput });

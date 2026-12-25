@@ -1,11 +1,10 @@
 import type { Gesture, GestureDesk } from '../page-actions/gesture.ts';
-import type { InputHub } from './input-hub.ts';
+import type { InputHub, Verdict } from './input-hub.ts';
 
 export interface KeyCombo {
   /** The key itself, as in `KeyboardEvent.code`: "ArrowUp" is the arrow key, never the number pad. */
   readonly code: string;
   readonly alt?: boolean;
-  readonly ctrl?: boolean;
   readonly shift?: boolean;
 }
 
@@ -24,53 +23,39 @@ export interface ShortcutEnv {
 /**
  * Listens for shortcuts in the page. A shortcut's key presses never reach the page; nothing is stored or logged.
  *
- * Three things browsers do (docs/research/key-check-published-shortcuts.md) shape this code:
- * - Chrome on Windows can send a repeat of a held key as if it were a new press. So we remember which keys are
- *   down instead of trusting `event.repeat`.
- * - When Alt is let go first, the held arrow goes on repeating as a plain arrow. So a key that started a
- *   shortcut stays ours until it is let go, whatever happens to the modifiers.
- * - Pressing and releasing Alt by itself moves the focus to the browser's menu. Because the page has cancelled
- *   the arrow, the browser may think that this is what happened. So the release of Alt is cancelled as well.
+ * The hub keeps the key of a shortcut until it is let go. That also covers a user who lets go of Alt first: the
+ * arrow then goes on repeating as a plain arrow, which would move the cursor.
+ *
+ * Pressing and releasing Alt by itself moves the focus to the menu of Chrome on Windows. The press of the arrow
+ * was cancelled, so Chrome may believe that nothing else was pressed. Two things prevent this: the hub does not
+ * cancel the release of the arrow, and the release of Alt is cancelled here. The evidence is in
+ * docs/research/key-check-published-shortcuts.md.
  */
 export function listenForShortcuts(
   shortcuts: readonly Shortcut[],
   { input, gestures, isActive }: ShortcutEnv,
   signal: AbortSignal,
 ): void {
-  const held = new Set<string>();
   let wasAltUsed = false;
 
-  const onKey = (event: KeyboardEvent): boolean => {
-    if (event.type === 'keyup') {
-      if (event.key === 'Alt' && wasAltUsed) {
-        wasAltUsed = false;
-        event.preventDefault();
-      }
-      return held.delete(event.code);
-    }
-    if (held.has(event.code)) {
+  const onKey = (event: KeyboardEvent): Verdict => {
+    if (event.type === 'keyup' && event.key === 'Alt' && wasAltUsed) {
+      wasAltUsed = false;
       event.preventDefault();
-      return true;
     }
-    if (event.type !== 'keydown' || event.repeat || event.isComposing || !isActive()) return false;
+    if (event.type !== 'keydown' || event.repeat || event.isComposing || !isActive()) return 'pass';
     const shortcut = shortcuts.find(({ combo }) => matches(event, combo));
-    if (shortcut === undefined) return false;
-    const gesture = gestures.accept(event);
-    if (gesture === null) return false;
-    held.add(event.code);
+    if (shortcut === undefined) return 'pass';
+    const gesture = gestures.accept(event, signal);
+    if (gesture === null) return 'pass';
     wasAltUsed = event.altKey;
-    event.preventDefault();
     shortcut.run(gesture);
-    return true;
+    return 'swallow';
   };
 
   input.handle('shortcuts', { key: onKey }, signal);
-  // In another window we would miss the moment the keys are let go.
-  const forget = () => {
-    held.clear();
-    wasAltUsed = false;
-  };
-  window.addEventListener('blur', forget, { signal });
+  // Alt may be let go in another window.
+  window.addEventListener('blur', () => (wasAltUsed = false), { signal });
 }
 
 const KEY_NAMES: Readonly<Record<string, string>> = {
@@ -81,21 +66,17 @@ const KEY_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** "Alt+Shift+↑" */
-export function describeCombo({ code, alt, ctrl, shift }: KeyCombo): string {
-  const modifiers = [ctrl === true && 'Ctrl', alt === true && 'Alt', shift === true && 'Shift'];
-  return [...modifiers.filter((name) => name !== false), KEY_NAMES[code] ?? code].join('+');
+export function describeCombo({ code, alt = false, shift = false }: KeyCombo): string {
+  return [...(alt ? ['Alt'] : []), ...(shift ? ['Shift'] : []), KEY_NAMES[code] ?? code].join('+');
 }
 
 /** Exactly these modifiers and no others. */
-function matches(
-  event: KeyboardEvent,
-  { code, alt = false, ctrl = false, shift = false }: KeyCombo,
-): boolean {
+function matches(event: KeyboardEvent, { code, alt = false, shift = false }: KeyCombo): boolean {
   return (
     event.code === code &&
     event.altKey === alt &&
-    event.ctrlKey === ctrl &&
     event.shiftKey === shift &&
+    !event.ctrlKey &&
     !event.metaKey &&
     !event.getModifierState('AltGraph')
   );

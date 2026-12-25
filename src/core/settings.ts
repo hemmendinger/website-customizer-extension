@@ -1,9 +1,9 @@
-import { asRecord } from './parse.ts';
 import type { StoragePort } from './ports.ts';
 
 /** What is stored for one feature. `null` and `undefined` mean the user never changed it. */
 export interface StoredFeature {
   readonly enabled: boolean | null;
+  /** As it was found. The feature's `parseOptions` turns it into something valid. */
   readonly options: unknown;
 }
 
@@ -15,48 +15,48 @@ export interface Settings {
    * change made on another page a second ago is not undone. When it returns the same options, nothing is written.
    */
   changeOptions(featureId: string, edit: (stored: unknown) => unknown): Promise<void>;
-  /** Reports changes made here, in another tab or on the settings page. */
-  watch(listener: (featureId: string, next: StoredFeature) => void, signal: AbortSignal): void;
+  /** Says for which feature something has been stored: here, in another tab or on the settings page. */
+  watch(listener: (featureId: string) => void, signal: AbortSignal): void;
 }
 
-/** One storage entry per feature, so that two pages changing different features cannot undo each other. */
-const KEY_PREFIX = 'feature:';
-/** Raise this when the shape below changes, and convert the older version in `unpack`. */
-const VERSION = 1;
+/**
+ * Two storage entries per feature. If they were one, a page that stores new options could undo a switch that the
+ * user flips in the popup at the same moment.
+ */
+const ENABLED = 'enabled:';
+const OPTIONS = 'options:';
 
 export function createSettings(storage: StoragePort): Settings {
-  const read = async (featureId: string) => unpack(await storage.get(KEY_PREFIX + featureId));
-
-  let lastChange: Promise<unknown> = Promise.resolve();
-  /** One change waits for the one before it, so that two quick clicks both count. */
-  const change = (featureId: string, edit: (now: StoredFeature) => StoredFeature): Promise<void> => {
-    const done = lastChange.then(async () => {
-      const now = await read(featureId);
-      const next = edit(now);
-      if (next !== now) await storage.set(KEY_PREFIX + featureId, { version: VERSION, ...next });
-    });
-    lastChange = done.catch(() => undefined);
-    return done;
-  };
+  let lastEdit: Promise<unknown> = Promise.resolve();
 
   return {
-    read,
-    setEnabled: (featureId, enabled) => change(featureId, (now) => ({ ...now, enabled })),
-    changeOptions: (featureId, edit) =>
-      change(featureId, (now) => {
-        const options = edit(now.options);
-        return options === now.options ? now : { ...now, options };
-      }),
+    async read(featureId) {
+      const [enabled, options] = await Promise.all([
+        storage.get(ENABLED + featureId),
+        storage.get(OPTIONS + featureId),
+      ]);
+      return { enabled: typeof enabled === 'boolean' ? enabled : null, options };
+    },
+
+    setEnabled: (featureId, enabled) => storage.set(ENABLED + featureId, enabled),
+
+    changeOptions(featureId, edit) {
+      // One edit waits for the one before it, so that two quick clicks both count.
+      const done = lastEdit.then(async () => {
+        const now = await storage.get(OPTIONS + featureId);
+        const next = edit(now);
+        if (next !== now) await storage.set(OPTIONS + featureId, next);
+      });
+      lastEdit = done.catch(() => undefined);
+      return done;
+    },
+
     watch(listener, signal) {
-      storage.watch((key, value) => {
-        if (key.startsWith(KEY_PREFIX)) listener(key.slice(KEY_PREFIX.length), unpack(value));
+      storage.watch((key) => {
+        for (const prefix of [ENABLED, OPTIONS]) {
+          if (key.startsWith(prefix)) listener(key.slice(prefix.length));
+        }
       }, signal);
     },
   };
-}
-
-function unpack(raw: unknown): StoredFeature {
-  const { version, enabled, options } = asRecord(raw);
-  if (version !== VERSION) return { enabled: null, options: undefined };
-  return { enabled: typeof enabled === 'boolean' ? enabled : null, options };
 }

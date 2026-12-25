@@ -5,7 +5,7 @@ import type { ActiveTabPort, AddressPort, StoragePort } from '../ports.ts';
 /** Like the real storage it hands out copies and reports every write. */
 export class MemoryStorage implements StoragePort {
   readonly entries: Map<string, unknown>;
-  readonly #listeners = new Set<(key: string, value: unknown) => void>();
+  readonly #listeners = new Set<(key: string) => void>();
   /** While this is set, every write fails. */
   isFull = false;
   /** While this is set, nothing works at all. */
@@ -23,11 +23,11 @@ export class MemoryStorage implements StoragePort {
   set(key: string, value: unknown): Promise<void> {
     if (this.isFull || this.isBroken) return Promise.reject(new Error('Storage is full or broken'));
     this.entries.set(key, structuredClone(value));
-    for (const listener of this.#listeners) listener(key, structuredClone(value));
+    for (const listener of this.#listeners) listener(key);
     return Promise.resolve();
   }
 
-  watch(listener: (key: string, value: unknown) => void, signal: AbortSignal): void {
+  watch(listener: (key: string) => void, signal: AbortSignal): void {
     this.#listeners.add(listener);
     signal.addEventListener('abort', () => this.#listeners.delete(listener), { once: true });
   }

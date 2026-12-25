@@ -18,16 +18,26 @@
 }
 
 /*
+ * When there is too little room, the buttons scroll sideways. In a reversed row they start at their right end,
+ * so the last ones stay in sight and in place.
+ */
+.scroller {
+  display: flex;
+  flex-direction: row-reverse;
+  overflow-x: auto;
+  scrollbar-width: none;
+  anchor-name: --toolbar;
+}
+
+/*
  * Four models and two arrows have to fit into about 350 px on claude.ai, so everything is a little smaller than
- * the page's own controls. When there is less room, the buttons scroll sideways.
+ * the page's own controls.
  */
 .buttons {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 4px;
-  anchor-name: --buttons;
-  overflow-x: auto;
-  scrollbar-width: none;
   font-size: 0.93em;
 }
 
@@ -52,7 +62,7 @@ button {
   padding: 0 6px;
   border-radius: 8px;
   white-space: nowrap;
-  opacity: 0.7;
+  opacity: 0.8;
   cursor: pointer;
   user-select: none;
 }
@@ -64,6 +74,8 @@ button:hover {
 
 button[aria-pressed='true'] {
   background: color-mix(in srgb, currentColor 13%, transparent);
+  /* Sets it apart from a button under the mouse pointer. */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent);
   opacity: 1;
 }
 
@@ -84,6 +96,8 @@ button:has(svg) {
 }
 
 svg {
+  /* A click always hits the button itself. */
+  pointer-events: none;
   width: 14px;
   height: 14px;
   fill: none;
@@ -98,7 +112,7 @@ svg {
  * the page and take part in nothing. The two system colours always contrast, whatever the page looks like.
  */
 .bubble {
-  position-anchor: --buttons;
+  position-anchor: --toolbar;
   position-area: bottom span-left;
   position-try-fallbacks: flip-block;
   inset: auto;
@@ -125,14 +139,20 @@ svg {
   white-space: nowrap;
 }
 
-/* High-contrast mode drops backgrounds, so the pressed button needs an outline. */
+/* High-contrast mode drops backgrounds and shadows, so the pressed button brings its own. */
 @media (forced-colors: active) {
+  button {
+    opacity: 1;
+  }
+
   button[aria-pressed='true'] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
   }
 
   button[aria-disabled='true'] {
     color: GrayText;
+    opacity: 1;
   }
 }

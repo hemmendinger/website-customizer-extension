@@ -34,9 +34,9 @@ export const modelButtons = defineFeature<ClaudePage, ModelButtonsOptions>(
     };
 
     const select = async (choice: ButtonChoice, gesture: Gesture) => {
-      const pick = <T extends { readonly name: string }>(offered: readonly T[]) =>
-        resolveChoice(choice, offered);
-      const lists = await runCommand(() => page.models.select(gesture, pick));
+      const lists = await runCommand(() =>
+        page.models.select(gesture, (offered) => resolveChoice(choice, offered)),
+      );
       if (lists !== null) await runCommand(() => changeOptions((now) => learn(now, lists)));
     };
 

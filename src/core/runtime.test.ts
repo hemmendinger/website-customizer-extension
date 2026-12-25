@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { type Feature, type FeatureContext, defineFeature } from './feature.ts';
 import { onCleanUp, pause, silenceWarnings, startInput } from './fixtures/harness.ts';
 import { MemoryAddress, MemoryStorage } from './fixtures/memory-ports.ts';
@@ -66,10 +66,15 @@ async function run(features: Feature<string>[], openPage?: (env: PageEnv) => str
   return { health: (name: string) => site.status().features[`test/${name}`]! };
 }
 
-const setOptions = (name: string, options: Options) =>
-  createSettings(storage).changeOptions(`test/${name}`, () => options);
-const setEnabled = (name: string, enabled: boolean) =>
-  createSettings(storage).setEnabled(`test/${name}`, enabled);
+/** Stores something, as another page would, and gives the runtime time to notice. */
+const setOptions = async (name: string, options: Options) => {
+  await createSettings(storage).changeOptions(`test/${name}`, () => options);
+  await pause(5);
+};
+const setEnabled = async (name: string, enabled: boolean) => {
+  await createSettings(storage).setEnabled(`test/${name}`, enabled);
+  await pause(5);
+};
 
 test('starts the features that are on, with their stored options and one shared page', async () => {
   await setOptions('a', { size: 7 });
@@ -118,10 +123,42 @@ test('is not disturbed by writes that change nothing', async () => {
 test('changing its own options restarts a feature, unless nothing changes', async () => {
   await run([feature('a')]);
   await contexts['a']!.changeOptions(({ size }) => ({ size: size + 8 }));
+  await pause(5);
   expect(log.slice(-2)).toEqual(['a stops', 'a starts with 9']);
   const before = log.length;
   await contexts['a']!.changeOptions((now) => now);
+  await pause(5);
   expect(log).toHaveLength(before);
+});
+
+test('catches up with the settings when the browser brings back a page it had put aside', async () => {
+  await setOptions('a', { size: 1 });
+  await run([feature('a'), feature('b')]);
+  log = [];
+  // Behind the back of the page, which is told of nothing while it is put aside.
+  storage.entries.set('options:test/a', { size: 2 });
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+  await pause(5);
+  expect(log).toEqual([]);
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  await pause(5);
+  expect(log).toEqual(['a stops', 'a starts with 2']);
+});
+
+test.each([
+  ['takes longer', (slow: PromiseWithResolvers<unknown>) => slow.resolve(undefined)],
+  ['fails later', (slow: PromiseWithResolvers<unknown>) => slow.reject(new Error('oops'))],
+])('goes by the latest reading of the settings, even if an earlier one %s', async (_how, finish) => {
+  await run([feature('a')]);
+  log = [];
+  const slow = Promise.withResolvers<unknown>();
+  vi.spyOn(storage, 'get').mockReturnValueOnce(slow.promise);
+  await storage.set('options:test/a', { size: 2 });
+  await storage.set('options:test/a', { size: 3 });
+  await pause(5);
+  finish(slow);
+  await pause(5);
+  expect(log).toEqual(['a stops', 'a starts with 3']);
 });
 
 describe('a feature that fails', () => {

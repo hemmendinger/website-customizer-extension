@@ -59,15 +59,25 @@ export interface TestInput {
 }
 
 /** Made-up events are the only ones a test can send, so here they all count as the user's. */
-export function startInput(isFromUser: (event: Event) => boolean = () => true): TestInput {
+export function startInput(isFromBrowser: (event: Event) => boolean = () => true): TestInput {
   const signal = testSignal();
-  return { input: createInputHub(signal), gestures: createGestureDesk(isFromUser), signal };
+  return { input: createInputHub(signal), gestures: createGestureDesk(() => true, isFromBrowser), signal };
 }
 
-export function newGesture(gestures: GestureDesk): Gesture {
-  const gesture = gestures.accept(new Event('click'));
+export function newGesture(gestures: GestureDesk, owner: AbortSignal = testSignal()): Gesture {
+  const gesture = gestures.accept(new Event('click'), owner);
   if (gesture === null) throw new Error('This desk accepts no made-up events.');
   return gesture;
+}
+
+/** Everything the browser sends for one click with the mouse, including the change of focus. */
+export function clickWithMouse(target: HTMLElement): void {
+  const options = { bubbles: true, cancelable: true, composed: true, button: 0 };
+  target.dispatchEvent(new MouseEvent('pointerdown', options));
+  if (target.dispatchEvent(new MouseEvent('mousedown', options))) target.focus();
+  target.dispatchEvent(new MouseEvent('pointerup', options));
+  target.dispatchEvent(new MouseEvent('mouseup', options));
+  target.click();
 }
 
 /** Sends one keyboard event to whatever has the focus. Returns `false` when its default action was cancelled. */

@@ -2,8 +2,10 @@
  * A stand-in for claude.ai's message box and model menu. It is written by hand and contains nothing copied from
  * a real page. Its markup and behaviour follow docs/research/claude-menu-live-check.md, traps included:
  *
- * - A row that opens a submenu ignores clicks until one frame after its menu has appeared.
+ * - A row that opens a submenu ignores clicks until one frame after its menu has appeared. Clicking it again
+ *   closes the submenu.
  * - Picking a row closes the menu, moves the focus to the model button and changes the label a little later.
+ * - Pressing the mouse button outside the menu closes it.
  * - At Max the label goes on after the level. Some models have no "Extra", some no levels at all.
  *
  * It is stricter than the real page in one way: any Enter or click that reaches the form is recorded, and Enter
@@ -21,16 +23,21 @@ export interface FakeModel {
   readonly isDisabled?: boolean;
 }
 
-/** Ways in which the real page might one day behave differently. */
-export interface FakeFaults {
-  menuNeverOpens?: boolean;
-  labelNeverChanges?: boolean;
+/** Ways in which the real page might behave some day, or on a slow computer. */
+export interface FakeMoods {
+  /** How long a menu takes to open. `Infinity` for never. */
+  openingMs: number;
+  /** How long a closed menu stays to fade out. The focus moves only when it is gone. */
+  fadingMs: number;
+  labelNeverChanges: boolean;
+  hasNoEffortRow: boolean;
+  marksNoCurrentLevel: boolean;
 }
 
 export interface FakeClaude {
   readonly editor: HTMLElement;
   readonly sendButton: HTMLButtonElement;
-  readonly faults: FakeFaults;
+  readonly moods: FakeMoods;
   /** Key presses and clicks that got through to the page's own handlers, as "keydown Enter" or "click BUTTON". */
   readonly seen: string[];
   /** Everything that was done through the menu, in order: "model Opus 5.6", "effort High", "extended". */
@@ -66,7 +73,13 @@ export const FAKE_MODELS: readonly FakeModel[] = [
 ];
 
 export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): FakeClaude {
-  const faults: FakeFaults = {};
+  const moods: FakeMoods = {
+    openingMs: 5,
+    fadingMs: 0,
+    labelNeverChanges: false,
+    hasNoEffortRow: false,
+    marksNoCurrentLevel: false,
+  };
   const seen: string[] = [];
   const done: string[] = [];
   const effortOf = new Map(
@@ -98,7 +111,8 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
   const showLabel = () => {
     shownLabel = labelNow();
     button.setAttribute('aria-label', shownLabel);
-    button.textContent = shownLabel.replace('Model: ', '');
+    // Changes the text in place. A new text node would be a change of structure, which is easier to notice.
+    button.firstChild!.nodeValue = shownLabel.replace('Model: ', '');
   };
 
   const send = () => {
@@ -119,13 +133,17 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
       'data-testid': 'chat-input-send',
       'aria-label': 'Send message',
     });
-    button = make('button', {
-      type: 'button',
-      id: `model-button-${nextId++}`,
-      'data-testid': 'model-selector-dropdown',
-      'aria-haspopup': 'menu',
-      'aria-expanded': 'false',
-    });
+    button = make(
+      'button',
+      {
+        type: 'button',
+        id: `model-button-${nextId++}`,
+        'data-testid': 'model-selector-dropdown',
+        'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
+      },
+      '-',
+    );
     showLabel();
     button.addEventListener('click', () => (menus.length > 0 ? closeAll() : openRoot()));
 
@@ -163,7 +181,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
   const menus: Open[] = [];
 
   const open = (control: HTMLElement, rows: (isReady: () => boolean) => HTMLElement[]) => {
-    if (faults.menuNeverOpens === true) return;
+    if (moods.openingMs === Infinity) return;
     setTimeout(() => {
       if (!control.isConnected || control.getAttribute('aria-expanded') === 'true') return;
       let isReady = false;
@@ -176,16 +194,20 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
       menus.push({ menu, control });
       menu.focus();
       requestAnimationFrame(() => (isReady = true));
-    }, 5);
+    }, moods.openingMs);
   };
 
   const closeLast = () => {
     const last = menus.pop();
     if (last === undefined) return;
-    last.menu.remove();
     last.control.setAttribute('aria-expanded', 'false');
     last.control.removeAttribute('aria-controls');
-    last.control.focus();
+    const disappear = () => {
+      last.menu.remove();
+      last.control.focus();
+    };
+    if (moods.fadingMs === 0) disappear();
+    else setTimeout(disappear, moods.fadingMs);
   };
 
   const closeAll = () => {
@@ -195,7 +217,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
   const pick = (what: string, change: () => void) => {
     done.push(what);
     closeAll();
-    if (faults.labelNeverChanges === true) return;
+    if (moods.labelNeverChanges) return;
     change();
     setTimeout(showLabel, 15);
   };
@@ -204,7 +226,9 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
     open(button, (isReady) => {
       const rows = models.filter(({ place }) => place === 'main').map(modelRow);
       const effort = effortOf.get(current.name) ?? null;
-      if (effort !== null) rows.push(submenuRow('Effort', effort, isReady, effortRows));
+      if (effort !== null && !moods.hasNoEffortRow) {
+        rows.push(submenuRow('Effort', effort, isReady, effortRows));
+      }
       rows.push(
         submenuRow('More models', '', isReady, () =>
           models.filter(({ place }) => place === 'more').map(modelRow),
@@ -229,7 +253,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
         { 'data-effort-id': LEVEL_IDS[level] ?? level },
         level,
         level === 'Medium' ? 'Recommended' : '',
-        level === effortOf.get(current.name),
+        level === effortOf.get(current.name) && !moods.marksNoCurrentLevel,
         false,
         () => pick(`effort ${level}`, () => effortOf.set(current.name, level)),
       ),
@@ -261,7 +285,8 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
       make('span', {}, value),
     );
     row.addEventListener('click', () => {
-      if (isReady()) open(row, rows);
+      if (menus.at(-1)?.control === row) closeLast();
+      else if (isReady()) open(row, rows);
     });
     return row;
   };
@@ -312,7 +337,7 @@ export function installFakeClaude(models: readonly FakeModel[] = FAKE_MODELS): F
   build();
 
   return {
-    faults,
+    moods,
     seen,
     done,
     get editor() {

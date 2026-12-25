@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createStatusRequest, parseSiteStatus } from '../../src/core/status.ts';
+import { setTimeout as wait } from 'node:timers/promises';
 import { type ClaudeTab, isBackIn } from './claude-tab.ts';
-import { chord, type Driver, KEYS, type Page, tap, type, until } from './driver.ts';
+import { type Action, chord, type Driver, KEYS, type Page, tap, type, until } from './driver.ts';
 
 /**
  * What a user does, written once for all browsers. Every step starts with a freshly loaded page, so a step that
@@ -35,14 +35,14 @@ export const STEPS: readonly Step[] = [
     const { buttons, boxSize, boxSizeAtStart, isInPlace } = await claude.state();
     assert.deepEqual(names(buttons), ['Set up models', ...ARROWS]);
     assert.deepEqual(new Set(buttons.map(({ height }) => height)), new Set([28]), 'Height of the buttons');
-    assert.ok(isInPlace, 'The toolbar is beside the model button');
+    assert.ok(isInPlace, 'The toolbar is right behind the model button');
     assert.equal(boxSize, boxSizeAtStart, 'Size of the message box');
   }),
   step('sets up a button for each model without choosing one', async ({ claude, takePictures }) => {
     await claude.click('Set up models');
     const { buttons, done, selection } = await claude.until(
       'the model buttons are there and the menus are closed',
-      (now) => now.buttons.length === MODELS.length + ARROWS.length && now.openMenus === 0,
+      (now) => now.buttons.length === MODELS.length + ARROWS.length && now.menus === 0,
     );
     assert.deepEqual(names(buttons), [...MODELS, ...ARROWS]);
     assert.deepEqual(names(buttons.filter(({ isPressed }) => isPressed)), ['Opus 5.6']);
@@ -58,6 +58,18 @@ export const STEPS: readonly Step[] = [
     const now = await claude.state();
     assert.equal(now.boxSize, boxSizeAtStart.replace(/^\d+/, '400'), 'Size of the message box');
     assert.equal(now.modelButtonSize, modelButtonSize, 'Size of the model button');
+    const inReach = names(now.buttons.filter(({ isInReach }) => isInReach));
+    assert.ok(inReach.length < now.buttons.length, 'There is too little room for all buttons');
+    assert.deepEqual(inReach.slice(-ARROWS.length), ARROWS, 'Buttons at the right end');
+    // The others can still be reached with the keyboard.
+    await claude.write();
+    await claude.tabToToolbar();
+    for (const name of MODELS) {
+      const { focus, buttons } = await claude.state();
+      assert.equal(focus, `toolbar: ${name}`);
+      assert.ok(buttons.find((button) => button.name === name)?.isInReach, `"${name}" is in sight`);
+      await claude.page.input(tap(KEYS.ArrowRight));
+    }
   }),
   step('switches the model with a click and leaves the message alone', async ({ claude }) => {
     await claude.write();
@@ -69,6 +81,35 @@ export const STEPS: readonly Step[] = [
     assert.deepEqual(names(now.buttons.filter(({ isPressed }) => isPressed)), ['Sonnet 5.6']);
     assert.deepEqual(now.done, ['model Sonnet 5.6']);
     claude.assertMessageIsUntouched(now);
+  }),
+  step('takes quick clicks on an arrow one by one, and stays under the mouse', async ({ claude }) => {
+    await claude.write();
+    const { x, y } = await claude.findButton('Raise effort');
+    await claude.click('Raise effort', [{ type: 'click', x, y }]);
+    await claude.until(
+      'the effort is two levels higher',
+      (state) => state.selection === 'Opus 5.6 Extra' && isBackIn('message box', state),
+    );
+    // In the same place, although the model button has another width now.
+    await claude.page.input([{ type: 'click', x, y }]);
+    const now = await claude.until(
+      'the effort is three levels higher',
+      (state) => state.selection.startsWith('Opus 5.6 Max') && isBackIn('message box', state),
+    );
+    assert.deepEqual(now.done, ['effort High', 'effort Extra', 'effort Max']);
+    claude.assertMessageIsUntouched(now);
+  }),
+  step('waits for menus that fade out before it gives the focus back', async ({ claude }) => {
+    await claude.page.evaluate('void (fake.moods.fadingMs = 200)');
+    await claude.write();
+    await claude.click('Sonnet 5.6');
+    await claude.until(
+      'Sonnet 5.6 is selected and the focus is back',
+      (state) => state.selection === 'Sonnet 5.6 Medium' && isBackIn('message box', state),
+    );
+    // Nothing moves it any more.
+    await wait(300);
+    claude.assertMessageIsUntouched(await claude.state());
   }),
   step('changes the effort with the keyboard shortcut', async ({ claude }) => {
     await claude.write();
@@ -126,6 +167,27 @@ export const STEPS: readonly Step[] = [
     assert.deepEqual(now.done, ['model Fable 5.2']);
     claude.assertMessageIsUntouched(now);
   }),
+  step('does not send the message when Enter is held after a click', async ({ claude }) => {
+    const holdEnter = Array.from({ length: 5 }, (): Action => ({ type: 'press', key: KEYS.Enter }));
+    await claude.write();
+    await claude.click('Fable 5.2', holdEnter);
+    await claude.until(
+      'Fable 5.2 is selected and the focus is back',
+      (state) => state.selection === 'Fable 5.2 Medium' && isBackIn('message box', state),
+    );
+    await claude.page.input([...holdEnter, { type: 'release', key: KEYS.Enter }]);
+    claude.assertMessageIsUntouched(await claude.state());
+  }),
+  step("ignores input that the page's own scripts make up", async ({ claude }) => {
+    await claude.page.evaluate("makeUpInput('Sonnet 5.6')");
+    // Commands are carried out in turn, so anything accepted by mistake would come before this one.
+    await claude.click('Haiku 5.5');
+    const { done } = await claude.until(
+      'Haiku 5.5 is selected',
+      ({ selection }) => selection === 'Haiku 5.5 Medium',
+    );
+    assert.deepEqual(done, ['model Haiku 5.5']);
+  }),
   step('follows the message box when the page replaces or removes it', async ({ claude }) => {
     await claude.page.evaluate('fake.rebuild()');
     const { toolbars } = await claude.until('the toolbar is in the new box', ({ isInPlace }) => isInPlace);
@@ -134,48 +196,37 @@ export const STEPS: readonly Step[] = [
     await claude.until('the toolbar is gone', (state) => state.toolbars === 0);
   }),
   step('tells the popup how it is doing', async ({ claude, driver, extensionAddress }) => {
-    await using popup = await openBehind(driver, `${extensionAddress}/popup.html`);
-    const untilStatus = (expected: string) =>
-      until(
-        `both features report "${expected}"`,
-        () => askForStatus(popup),
-        (states) => states.join() === `${expected},${expected}`,
-      );
-    await untilStatus('ok');
+    await using popup = await openPopup(driver, extensionAddress);
+    await untilPopupSays(popup, 'Working', 'Working');
     await claude.page.evaluate('fake.removeMessageBox()');
-    await untilStatus('idle');
+    await untilPopupSays(popup, 'This page has no model menu.', 'This page has no model menu.');
   }),
   step(
-    'obeys the switch in the popup without a reload, and shows its settings',
+    'obeys the switch in the popup without a reload',
     async ({ claude, driver, extensionAddress, takePictures }) => {
-      {
-        // Behind claude.ai, because the popup reports on the tab that is showing.
-        await using popup = await openBehind(driver, `${extensionAddress}/popup.html`);
-        await until(
-          'the popup says that both features work',
-          () => popup.evaluate('document.body.innerText'),
-          (text) => String(text).split('Working').length === 3,
-        );
-        await showTab(popup);
-        await takePictures(popup, 'popup');
-        for (const expected of [MODELS, [...MODELS, ...ARROWS]]) {
-          await popup.input([{ type: 'click', ...(await findSwitch(popup, 'Effort arrows')) }]);
-          await claude.until(
-            `the toolbar has only these buttons: ${expected.join(', ')}`,
-            ({ buttons }) => names(buttons).join() === expected.join(),
-          );
-        }
-      }
-      await using options = await driver.newPage({ width: 800, height: 1000 });
-      await options.load(`${extensionAddress}/options.html`);
-      await until(
-        'the settings page lists the models',
-        () => options.evaluate('document.body.innerText'),
-        (text) => String(text).includes('Always the newest Opus'),
-      );
-      await takePictures(options, 'options');
+      await using popup = await openPopup(driver, extensionAddress);
+      await showPopup(popup);
+      await untilPopupSays(popup, 'Working', 'Working');
+      await takePictures(popup, 'popup');
+      const toggle = { type: 'click', ...(await findSwitch(popup, 'Effort arrows')) } as const;
+      await popup.input([toggle]);
+      await untilPopupSays(popup, 'Working', 'Turned off.');
+      assert.deepEqual(names((await claude.state()).buttons), MODELS);
+      await popup.input([toggle]);
+      await untilPopupSays(popup, 'Working', 'Working');
+      assert.deepEqual(names((await claude.state()).buttons), [...MODELS, ...ARROWS]);
     },
   ),
+  step('lists the models on the settings page', async ({ driver, extensionAddress, takePictures }) => {
+    await using options = await driver.newPage({ width: 800, height: 1000 });
+    await options.load(`${extensionAddress}/options.html`);
+    await until(
+      'the settings page lists the models',
+      () => options.evaluate('document.body.innerText'),
+      (text) => String(text).includes('Always the newest Opus'),
+    );
+    await takePictures(options, 'options');
+  }),
   step('survives being reloaded, without leaving a dead toolbar behind', async ({ claude, driver }) => {
     const { page } = claude;
     await page.evaluate("void (window.oldToolbar = document.querySelector('website-customizer-toolbar'))");
@@ -199,31 +250,34 @@ function names(buttons: readonly { readonly name: string }[]): string[] {
   return buttons.map(({ name }) => name);
 }
 
-/** The extension's own way to show a tab. The remote control of Firefox cannot do it for extension pages. */
-async function showTab(extensionPage: Page): Promise<void> {
-  await extensionPage.evaluate(`(async () => {
+/** Opens the popup in a tab of its own, behind claude.ai. The remote controls cannot open the real one. */
+async function openPopup(driver: Driver, extensionAddress: string): Promise<Page> {
+  const popup = await driver.newPage({ width: 320, height: 260, isInBackground: true });
+  await popup.load(`${extensionAddress}/popup.html`);
+  return popup;
+}
+
+/**
+ * Brings the popup to the front in the extension's own way, because Firefox does not let us do it for extension
+ * pages. The real popup lies on top of claude.ai, which stays the active tab, so this one has to go on asking
+ * that tab and not itself.
+ */
+async function showPopup(popup: Page): Promise<void> {
+  await popup.evaluate(`(async () => {
     const { tabs } = globalThis.browser ?? chrome;
+    const active = await tabs.query({ active: true, currentWindow: true });
+    tabs.query = () => Promise.resolve(active);
     await tabs.update((await tabs.getCurrent()).id, { active: true });
   })()`);
 }
 
-async function openBehind(driver: Driver, address: string): Promise<Page> {
-  const page = await driver.newPage({ width: 320, height: 260, isInBackground: true });
-  await page.load(address);
-  return page;
-}
-
-/** Asks as the popup does, but asks every tab. Returns the state of each feature. */
-async function askForStatus(extensionPage: Page): Promise<string[]> {
-  const answers = await extensionPage.evaluate(`(async () => {
-    const { tabs } = globalThis.browser ?? chrome;
-    const ask = ({ id }) => tabs.sendMessage(id, ${JSON.stringify(createStatusRequest())}).catch(() => null);
-    return Promise.all((await tabs.query({})).map(ask));
-  })()`);
-  return (answers as unknown[])
-    .map(parseSiteStatus)
-    .flatMap((status) => Object.values(status?.features ?? {}))
-    .map(({ state }) => state);
+/** Waits for these lines, one for each feature. */
+async function untilPopupSays(popup: Page, ...expected: readonly string[]): Promise<void> {
+  await until(
+    `the popup says: ${expected.join(', ')}`,
+    () => popup.evaluate("[...document.querySelectorAll('.feature p')].map((p) => p.textContent)"),
+    (lines) => String(lines) === expected.join(),
+  );
 }
 
 async function findSwitch(page: Page, name: string): Promise<{ x: number; y: number }> {

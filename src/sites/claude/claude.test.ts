@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
+  clickWithMouse,
   eventually,
   letTimeFly,
   onCleanUp,
@@ -12,7 +13,9 @@ import { MemoryAddress, MemoryStorage } from '../../core/fixtures/memory-ports.t
 import { runSite, type SiteRuntime } from '../../core/runtime.ts';
 import { createSettings } from '../../core/settings.ts';
 import { TOOLBAR_TAG } from '../../core/toolbar/toolbar.ts';
+import { effortStepper } from './features/effort-stepper/feature.ts';
 import { effortStepperInfo } from './features/effort-stepper/settings.ts';
+import { modelButtons } from './features/model-buttons/feature.ts';
 import { modelButtonsInfo } from './features/model-buttons/settings.ts';
 import { FAKE_MODELS, type FakeClaude, type FakeModel, installFakeClaude } from './fixtures/fake-claude.ts';
 import { claudeInfo } from './info.ts';
@@ -42,7 +45,9 @@ async function start({
   const { input, gestures, signal } = startInput();
   fake = installFakeClaude(models);
   onCleanUp(() => fake.remove());
-  site = runSite(claudeSite, { address, settings: createSettings(storage), input, gestures, signal });
+  // Only these two, so that a new feature does not get in the way of what is tested here.
+  const twoFeatures = { ...claudeSite, features: [modelButtons, effortStepper] };
+  site = runSite(twoFeatures, { address, settings: createSettings(storage), input, gestures, signal });
   await eventually(() => expect(names()).toContain('Raise effort'));
   fake.editor.focus();
 }
@@ -70,6 +75,8 @@ function find(name: string): HTMLElement {
   return button;
 }
 
+const click = (name: string) => clickWithMouse(find(name));
+
 function press(code: string): void {
   sendKey('keydown', code, ALT_SHIFT);
   sendKey('keyup', code, ALT_SHIFT);
@@ -86,16 +93,47 @@ test('the site description lists exactly the features that run', () => {
   expect(claudeSite.features.map(({ info }) => info)).toEqual(claudeInfo.features);
 });
 
+test('runs on pages that may have a message box, and not on those about the account', () => {
+  const isActiveOn = (path: string) => claudeSite.isActiveOn(new URL(path, 'https://claude.ai'));
+  const accountPages = [
+    ...['/login', '/logout', '/magic-link', '/oauth/authorize', '/sso', '/onboarding', '/invite/1'],
+    ...['/settings', '/settings/billing', '/admin-settings', '/upgrade', '/security'],
+  ];
+  expect(accountPages.filter(isActiveOn)).toEqual([]);
+  const otherPages = ['/', '/new', '/chat/1', '/project/1', '/recents', '/login-tips'];
+  expect(otherPages.filter(isActiveOn)).toEqual(otherPages);
+});
+
 describe('setting up', () => {
   test('one click reads both lists, changes nothing on the site and adds a button per model', async () => {
     await start();
     expect(names()).toEqual(['Set up models', 'Lower effort', 'Raise effort']);
-    find('Set up models').click();
+    click('Set up models');
     await eventually(() => expect(names()).toEqual([...MAIN, 'Lower effort', 'Raise effort']));
     expect(pressed()).toEqual(['Opus 5.6']);
     await idle();
     expect(fake.done).toEqual([]);
     expect(await storedOptions(modelButtonsInfo.id)).toEqual(READY);
+  });
+
+  test('works with the keyboard as well, and the focus moves on to the new buttons', async () => {
+    await start();
+    find('Set up models').focus();
+    // What the browser makes of Enter.
+    find('Set up models').click();
+    await eventually(() => expect(names()).toContain('Fable 5.2'));
+    await idle();
+    expect(hosts()[0]?.shadowRoot?.activeElement).toBe(find('Fable 5.2'));
+  });
+
+  test('keeps a list that another tab has stored in the meantime', async () => {
+    await start();
+    click('Set up models');
+    await eventually(() => expect(fake.openMenus).toBe(2));
+    // The news of it has not arrived here yet.
+    storage.entries.set(`options:${modelButtonsInfo.id}`, { ...READY, buttons: buttons('Opus') });
+    await idle();
+    expect(await storedOptions(modelButtonsInfo.id)).toMatchObject({ buttons: buttons('Opus') });
   });
 
   test('nothing is read from the menu before that click', async () => {
@@ -109,7 +147,7 @@ describe('setting up', () => {
 describe('model buttons', () => {
   test('one click switches the model and the user can go on typing', async () => {
     await start({ stored: READY });
-    find('Sonnet 5.6').click();
+    click('Sonnet 5.6');
     await eventually(() => expect(pressed()).toEqual(['Sonnet 5.6']));
     await idle();
     expect(fake.label).toBe('Model: Sonnet 5.6 Medium');
@@ -120,7 +158,7 @@ describe('model buttons', () => {
 
   test('the button of the current model does nothing', async () => {
     await start({ stored: READY });
-    find('Opus 5.6').click();
+    click('Opus 5.6');
     await idle();
     expect(fake.done).toEqual([]);
     expect(message()).toBe('');
@@ -129,7 +167,7 @@ describe('model buttons', () => {
   test('finds a pinned version under "More models"', async () => {
     await start({ stored: { ...READY, buttons: [{ follow: 'exact', name: 'Opus 5.5' }] } });
     expect(names()).toEqual(['Opus 5.5', 'Lower effort', 'Raise effort']);
-    find('Opus 5.5').click();
+    click('Opus 5.5');
     await eventually(() => expect(pressed()).toEqual(['Opus 5.5']));
     expect(fake.done).toEqual(['model Opus 5.5']);
   });
@@ -138,7 +176,7 @@ describe('model buttons', () => {
     const models = [{ name: 'Opus 5.7', place: 'main', levels: ['Medium'] } as const, ...FAKE_MODELS];
     await start({ models, stored: { ...READY, buttons: buttons('Opus') } });
     expect(names()).toContain('Opus 5.6');
-    find('Opus 5.6').click();
+    click('Opus 5.6');
     await eventually(() => expect(pressed()).toEqual(['Opus 5.7']));
     expect(fake.done).toEqual(['model Opus 5.7']);
   });
@@ -152,7 +190,7 @@ describe('model buttons', () => {
   test('says so when a model is not on offer, and stays on', async () => {
     await start({ stored: { ...READY, buttons: [{ follow: 'exact', name: 'Opus 2' }] } });
     for (let i = 0; i < 4; i++) {
-      find('Opus 2').click();
+      click('Opus 2');
       await idle();
     }
     expect(message()).toBe('claude.ai does not list this model.');
@@ -163,29 +201,65 @@ describe('model buttons', () => {
   test('does not click a model that cannot be chosen', async () => {
     const models = FAKE_MODELS.map((model) => ({ ...model, isDisabled: model.name === 'Fable 5.2' }));
     await start({ models, stored: READY });
-    find('Fable 5.2').click();
+    click('Fable 5.2');
     await eventually(() => expect(message()).toBe('Fable 5.2 cannot be chosen right now.'));
     expect(fake.done).toEqual([]);
   });
 
   test('quick clicks are carried out one after the other', async () => {
     await start({ stored: READY });
-    find('Sonnet 5.6').click();
-    find('Haiku 5.5').click();
+    click('Sonnet 5.6');
+    click('Haiku 5.5');
     await eventually(() => expect(pressed()).toEqual(['Haiku 5.5']));
     expect(fake.done).toEqual(['model Sonnet 5.6', 'model Haiku 5.5']);
+  });
+
+  test('a click that is still waiting when the feature is turned off does nothing', async () => {
+    await start({ stored: READY });
+    click('Sonnet 5.6');
+    click('Haiku 5.5');
+    await eventually(() => expect(fake.done).toEqual(['model Sonnet 5.6']));
+    await createSettings(storage).setEnabled(modelButtonsInfo.id, false);
+    await idle();
+    expect(fake.done).toEqual(['model Sonnet 5.6']);
+  });
+
+  test('Enter that is pressed right after a click, and held, does not send the message', async () => {
+    await start({ stored: READY });
+    click('Sonnet 5.6');
+    await eventually(() => expect(fake.openMenus).toBe(1));
+    sendKey('keydown', 'Enter');
+    await idle();
+    expect(document.activeElement).toBe(fake.editor);
+    sendKey('keydown', 'Enter', { repeat: true });
+    sendKey('keydown', 'Enter');
+    sendKey('keyup', 'Enter');
+    expect(fake.sentMessages).toBe(0);
+    expect(fake.done).toEqual(['model Sonnet 5.6']);
+    // The next one is meant for the message box.
+    sendKey('keydown', 'Enter');
+    expect(fake.sentMessages).toBe(1);
   });
 });
 
 describe('effort', () => {
   test('the arrows go one level at a time', async () => {
     await start({ stored: READY });
-    find('Raise effort').click();
+    click('Raise effort');
     await eventually(() => expect(fake.label).toBe('Model: Opus 5.6 High'));
     await idle();
-    find('Lower effort').click();
+    click('Lower effort');
     await eventually(() => expect(fake.label).toBe('Model: Opus 5.6 Medium'));
     expect(fake.done).toEqual(['effort High', 'effort Medium']);
+  });
+
+  test('a quick second click does not close the menu that the first one has opened', async () => {
+    await start({ stored: READY });
+    click('Raise effort');
+    await eventually(() => expect(fake.openMenus).toBe(1));
+    click('Raise effort');
+    await eventually(() => expect(fake.label).toBe('Model: Opus 5.6 Extra'));
+    expect(fake.done).toEqual(['effort High', 'effort Extra']);
   });
 
   test('the shortcut works while typing, and the page never sees it', async () => {
@@ -218,7 +292,7 @@ describe('effort', () => {
     expect(isDisabled('Lower effort')).toBe(false);
     expect(message()).toBe('');
     const clicksSoFar = fake.seen.length;
-    find('Raise effort').click();
+    click('Raise effort');
     press('ArrowUp');
     await idle();
     expect(fake.seen).toHaveLength(clicksSoFar);
@@ -226,9 +300,20 @@ describe('effort', () => {
     expect(health(effortStepperInfo.id)?.state).toBe('ok');
   });
 
+  test('can be turned round at the top before the last step is done', async () => {
+    await start({ stored: READY });
+    for (let i = 0; i < 4; i++) press('ArrowUp');
+    await eventually(() => expect(isDisabled('Raise effort')).toBe(true));
+    await idle();
+    click('Lower effort');
+    click('Raise effort');
+    await eventually(() => expect(fake.done.slice(-2)).toEqual(['effort Extra', 'effort Max']));
+    expect(message()).toBe('');
+  });
+
   test('uses the levels each model has, and never touches "Extended"', async () => {
     await start({ stored: { ...READY, buttons: [{ follow: 'exact', name: 'Opus 4.6' }] } });
-    find('Opus 4.6').click();
+    click('Opus 4.6');
     await eventually(() => expect(fake.label).toBe('Model: Opus 4.6 Medium'));
     press('ArrowUp');
     press('ArrowUp');
@@ -238,7 +323,7 @@ describe('effort', () => {
 
   test('finds out that a model has no levels, and says so', async () => {
     await start({ stored: { ...READY, buttons: [{ follow: 'exact', name: 'Opus 3' }] } });
-    find('Opus 3').click();
+    click('Opus 3');
     await eventually(() => expect(fake.label).toBe('Model: Opus 3'));
     await idle();
     press('ArrowUp');
@@ -253,15 +338,29 @@ describe('effort', () => {
     expect(health(effortStepperInfo.id)?.state).toBe('ok');
   });
 
-  test('the shortcut can be changed or switched off', async () => {
-    await createSettings(storage).changeOptions(effortStepperInfo.id, () => ({ shortcut: 'none' }));
+  const ALT = { altKey: true };
+  test.each([
+    ['alt-shift-arrows', 'ArrowUp', 'ArrowDown', ALT_SHIFT],
+    ['alt-arrows', 'ArrowUp', 'ArrowDown', ALT],
+    ['alt-page-keys', 'PageUp', 'PageDown', ALT],
+  ])('with the shortcut "%s"', async (shortcut, up, down, modifiers) => {
+    await createSettings(storage).changeOptions(effortStepperInfo.id, () => ({ shortcut }));
     await start({ stored: READY });
+    sendKey('keydown', up, modifiers);
+    await eventually(() => expect(fake.done).toEqual(['effort High']));
+    await idle();
+    sendKey('keydown', down, modifiers);
+    await eventually(() => expect(fake.done).toEqual(['effort High', 'effort Medium']));
+  });
+
+  test('the shortcut can be switched off, also while the page is open', async () => {
+    await start({ stored: READY });
+    await createSettings(storage).changeOptions(effortStepperInfo.id, () => ({ shortcut: 'none' }));
+    await idle();
     press('ArrowUp');
     await idle();
     expect(fake.done).toEqual([]);
-    await createSettings(storage).changeOptions(effortStepperInfo.id, () => ({ shortcut: 'alt-page-keys' }));
-    sendKey('keydown', 'PageUp', { altKey: true });
-    await eventually(() => expect(fake.done).toEqual(['effort High']));
+    expect(fake.seen).toEqual(['keydown ArrowUp', 'keyup ArrowUp']);
   });
 });
 
@@ -269,9 +368,9 @@ describe('the page', () => {
   test('gets the toolbar back when the site swaps the message box, exactly once', async () => {
     await start({ stored: READY });
     fake.rebuild();
-    await eventually(() => expect(hosts()[0]?.nextElementSibling).toBe(fake.modelButton()));
+    await eventually(() => expect(hosts()[0]?.previousElementSibling).toBe(fake.modelButton()));
     expect(hosts()).toHaveLength(1);
-    find('Sonnet 5.6').click();
+    click('Sonnet 5.6');
     await eventually(() => expect(fake.label).toBe('Model: Sonnet 5.6 Medium'));
   });
 
@@ -317,38 +416,88 @@ describe('the page', () => {
   });
 });
 
+describe('when menus fade out', () => {
+  test('the user can still go on typing', async () => {
+    await start({ stored: READY });
+    fake.moods.fadingMs = 200;
+    click('Sonnet 5.6');
+    await eventually(() => expect(pressed()).toEqual(['Sonnet 5.6']));
+    await pause(1000);
+    expect(document.activeElement).toBe(fake.editor);
+  });
+});
+
 describe('when claude.ai no longer behaves as expected', () => {
-  test('a command that has no effect is reported, and after three the feature switches itself off', async () => {
+  /** Long enough for a command to give up. */
+  const outcome = () => pause(3000);
+
+  test('a feature switches itself off after three faults in a row, and leaves the other alone', async () => {
     silenceWarnings();
     await start({ stored: READY });
-    fake.faults.menuNeverOpens = true;
-    for (let i = 0; i < 2; i++) {
-      find('Sonnet 5.6').click();
-      await eventually(() => expect(message()).toBe('The menu did not open.'));
-      await idle();
-    }
+    const tryTwice = async () => {
+      for (let i = 0; i < 2; i++) {
+        click('Sonnet 5.6');
+        await outcome();
+        expect(message()).toBe('The menu did not open.');
+      }
+    };
+    fake.moods.openingMs = Infinity;
+    await tryTwice();
+    // A command that works makes up for them.
+    fake.moods.openingMs = 5;
+    click('Haiku 5.5');
+    await outcome();
+    fake.moods.openingMs = Infinity;
+    await tryTwice();
     expect(health(modelButtonsInfo.id)?.state).toBe('ok');
-    find('Sonnet 5.6').click();
-    await eventually(() => expect(health(modelButtonsInfo.id)?.state).toBe('off'));
+    click('Sonnet 5.6');
+    await outcome();
+    expect(health(modelButtonsInfo.id)).toEqual({
+      state: 'off',
+      reason: 'The menu did not open. Load the page again to retry.',
+    });
     expect(names()).toEqual(['Lower effort', 'Raise effort']);
     expect(health(effortStepperInfo.id)?.state).toBe('ok');
   });
 
-  test('a change that does not show on the model button counts as failed', async () => {
+  test('it says what is wrong, and changes nothing by guessing', async () => {
     await start({ stored: READY });
-    fake.faults.labelNeverChanges = true;
-    find('Sonnet 5.6').click();
-    await eventually(() => expect(message()).toBe('claude.ai did not switch to Sonnet 5.6.'));
+    const problemAfter = async (name: string) => {
+      click(name);
+      await outcome();
+      return message();
+    };
+    fake.moods.labelNeverChanges = true;
+    expect(await problemAfter('Sonnet 5.6')).toBe('claude.ai did not switch to Sonnet 5.6.');
+    expect(await problemAfter('Raise effort')).toBe('claude.ai did not change the effort to High.');
+    const { done } = fake;
+    const doneSoFar = [...done];
+    fake.moods.marksNoCurrentLevel = true;
+    expect(await problemAfter('Raise effort')).toBe('The menu does not say which effort level is selected.');
+    fake.moods.hasNoEffortRow = true;
+    // Two faults before this one, so the feature gives up now.
+    silenceWarnings();
+    await problemAfter('Raise effort');
+    expect(health(effortStepperInfo.id)?.reason).toMatch(/^The effort levels were not found in the menu\./);
+    expect(done).toEqual(doneSoFar);
+    expect(fake.openMenus).toBe(0);
+  });
+
+  test('a menu without models is a fault', async () => {
+    await start({ models: FAKE_MODELS.filter(({ place }) => place === 'more') });
+    click('Set up models');
+    await eventually(() => expect(message()).toBe('No models were found in the menu.'));
+    expect(storage.entries.size).toBe(0);
   });
 });
 
 test('switching a feature off removes every trace of it', async () => {
   await start({ stored: READY });
   await createSettings(storage).setEnabled(effortStepperInfo.id, false);
-  expect(names()).toEqual(MAIN);
+  await eventually(() => expect(names()).toEqual(MAIN));
   press('ArrowUp');
   await idle();
   expect(fake.done).toEqual([]);
   await createSettings(storage).setEnabled(modelButtonsInfo.id, false);
-  expect(hosts()).toHaveLength(0);
+  await eventually(() => expect(hosts()).toHaveLength(0));
 });

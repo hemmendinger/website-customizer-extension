@@ -1,6 +1,8 @@
 /**
  * Calls `onCheck` with whatever `find` returns: now, and again after every change to the page's structure, at
  * most once per frame. Checking is cheap and `onCheck` has to cope with being told the same thing twice.
+ *
+ * A tab in the background draws no frames, so there the next check waits until the user comes back.
  */
 export function watchElement<T extends Element>(
   find: () => T | null,

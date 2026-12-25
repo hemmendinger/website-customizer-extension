@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { type FakeClaude, installFakeClaude } from '../../sites/claude/fixtures/fake-claude.ts';
 import {
+  clickWithMouse,
   eventually,
   letTimeFly,
   newGesture,
@@ -27,14 +28,23 @@ beforeEach(() => {
 
 const run = <T>(task: (menu: MenuSession) => Promise<T>) =>
   driver.run(newGesture(env.gestures), fake.modelButton(), task);
+const nothing = () => Promise.resolve();
 const row = (menu: HTMLElement, selector: string) => menu.querySelector<HTMLElement>(selector)!;
 const effortRow = (menu: HTMLElement) => row(menu, '[role="menuitem"]');
+const pickSonnet = (menu: MenuSession) => menu.pick(row(menu.root, '[data-model-id="claude-sonnet-5-6"]'));
+/** The tab is in the background from now on. */
+const hideTab = () => {
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  onCleanUp(() => hidden.mockRestore());
+  document.dispatchEvent(new Event('visibilitychange'));
+};
 
 test('opens a menu, picks a row, and leaves everything as it was', async () => {
-  await run((menu) => menu.pick(row(menu.root, '[data-model-id="claude-sonnet-5-6"]')));
+  await run(pickSonnet);
   expect(fake.done).toEqual(['model Sonnet 5.6']);
   expect(fake.openMenus).toBe(0);
   expect(document.activeElement).toBe(fake.editor);
+  expect(driver.isBusy).toBe(false);
 });
 
 test('waits until a submenu is ready for clicks', async () => {
@@ -45,8 +55,18 @@ test('waits until a submenu is ready for clicks', async () => {
   expect(fake.done).toEqual(['effort High']);
 });
 
+test('uses a submenu that the mouse pointer has opened already', async () => {
+  await run(async (menu) => {
+    effortRow(menu.root).click();
+    await eventually(() => expect(fake.openMenus).toBe(2));
+    const submenu = await menu.openSubmenu(effortRow(menu.root));
+    await menu.pick(row(submenu, '[data-effort-id="high"]'));
+  });
+  expect(fake.done).toEqual(['effort High']);
+});
+
 test('closes the menu when nothing was picked, with a submenu open or not', async () => {
-  await run(() => Promise.resolve());
+  await run(nothing);
   expect(fake.openMenus).toBe(0);
   await run((menu) => menu.openSubmenu(effortRow(menu.root)));
   expect(fake.openMenus).toBe(0);
@@ -70,35 +90,54 @@ test('sends no key events at all', async () => {
 describe('refuses', () => {
   test('a gesture that was used before', async () => {
     const gesture = newGesture(env.gestures);
-    await driver.run(gesture, fake.modelButton(), () => Promise.resolve());
-    await expect(driver.run(gesture, fake.modelButton(), () => Promise.resolve())).rejects.toThrow(
-      'took too long',
-    );
+    await driver.run(gesture, fake.modelButton(), nothing);
+    await expect(driver.run(gesture, fake.modelButton(), nothing)).rejects.toThrow('took too long');
+  });
+
+  test('to start for a feature that has stopped', async () => {
+    const feature = new AbortController();
+    const gesture = newGesture(env.gestures, feature.signal);
+    feature.abort();
+    await expect(driver.run(gesture, fake.modelButton(), nothing)).rejects.toThrow();
+    expect(fake.seen).toEqual([]);
+  });
+
+  test('to start in a tab in the background', async () => {
+    hideTab();
+    await expect(run(nothing)).rejects.toThrow('was closed');
+    expect(fake.seen).toEqual([]);
   });
 
   test('a second session while one is running', async () => {
-    const first = run(() => Promise.resolve());
-    await expect(run(() => Promise.resolve())).rejects.toThrow('still being made');
+    const first = run(nothing);
+    expect(driver.isBusy).toBe(true);
+    await expect(run(nothing)).rejects.toThrow('still being made');
     await first;
   });
 
   test('a menu the user has open already, and leaves it open', async () => {
     fake.modelButton().click();
     await eventually(() => expect(fake.openMenus).toBe(1));
-    await expect(run(() => Promise.resolve())).rejects.toThrow('cannot be opened');
+    await expect(run(nothing)).rejects.toThrow('cannot be opened');
     expect(fake.openMenus).toBe(1);
   });
 
-  test('buttons that are not menu buttons, above all "Send"', async () => {
-    fake.editor.textContent = 'hello';
-    const attempt = driver.run(newGesture(env.gestures), fake.sendButton, () => Promise.resolve());
-    await expect(attempt).rejects.toThrow('cannot be opened');
+  test('buttons without a menu, and "Send" even if it had one', async () => {
+    const { sendButton } = fake;
+    sendButton.setAttribute('aria-haspopup', 'menu');
+    const plainButton = fake.modelButton().nextElementSibling as HTMLElement;
+    expect(plainButton.textContent).toBe('Mode');
+    for (const button of [sendButton, plainButton]) {
+      const attempt = driver.run(newGesture(env.gestures), button, nothing);
+      await expect(attempt).rejects.toThrow('cannot be opened');
+    }
+    expect(fake.seen).toEqual([]);
     expect(fake.sentMessages).toBe(0);
   });
 
   test('a disabled menu button', async () => {
     fake.modelButton().setAttribute('aria-disabled', 'true');
-    await expect(run(() => Promise.resolve())).rejects.toThrow('cannot be opened');
+    await expect(run(nothing)).rejects.toThrow('cannot be opened');
     expect(fake.seen).toEqual([]);
   });
 
@@ -145,36 +184,70 @@ describe('refuses', () => {
 });
 
 test('gives up when the menu does not open, and is ready for the next try', async () => {
-  fake.faults.menuNeverOpens = true;
-  await expect(run(() => Promise.resolve())).rejects.toMatchObject({
-    message: 'The menu did not open.',
-    isFault: true,
-  });
+  fake.moods.openingMs = Infinity;
+  await expect(run(nothing)).rejects.toMatchObject({ message: 'The menu did not open.', isFault: true });
   expect(document.activeElement).toBe(fake.editor);
-  fake.faults.menuNeverOpens = false;
+  fake.moods.openingMs = 5;
   await expect(run(() => Promise.resolve('fine'))).resolves.toBe('fine');
 });
 
-test('holds back typing while a session runs, but not a moment longer', async () => {
-  let duringSession: boolean[] = [];
-  await run(() => {
-    duringSession = [
-      sendKey('keydown', 'KeyS'),
-      sendKey('keydown', 'Enter'),
-      sendKey('keydown', 'Alt', { key: 'Alt' }),
-    ];
-    return Promise.resolve();
+describe('a menu that opens only after the driver has given up', () => {
+  beforeEach(async () => {
+    fake.moods.openingMs = 3000;
+    await expect(run(nothing)).rejects.toThrow('did not open');
+    expect(fake.openMenus).toBe(0);
   });
-  expect(duringSession).toEqual([false, false, true]);
-  expect(fake.seen.filter((event) => event.startsWith('key'))).toEqual(['keydown Alt']);
-  expect(sendKey('keydown', 'KeyS')).toBe(true);
+
+  test('is closed, and the user can go on typing', async () => {
+    await pause(3000);
+    expect(fake.seen).toEqual(['click BUTTON', 'click BUTTON']);
+    expect(fake.openMenus).toBe(0);
+    expect(document.activeElement).toBe(fake.editor);
+  });
+
+  test('is left alone when the user has clicked the button in the meantime', async () => {
+    clickWithMouse(fake.modelButton());
+    await pause(3000);
+    expect(fake.openMenus).toBe(1);
+  });
+});
+
+describe('typing', () => {
+  const type = () => [
+    sendKey('keydown', 'KeyS'),
+    sendKey('keyup', 'KeyS'),
+    sendKey('keydown', 'Alt', { key: 'Alt' }),
+  ];
+  const keysSeen = () => fake.seen.filter((event) => event.startsWith('key'));
+
+  test('is held back while a session runs, but not a moment longer', async () => {
+    await run(() => {
+      expect(type()).toEqual([false, true, true]);
+      return Promise.resolve();
+    });
+    expect(keysSeen()).toEqual(['keydown Alt']);
+    expect(sendKey('keydown', 'KeyS')).toBe(true);
+  });
+
+  test('is held back until the page is as it was, also when a session ends early', async () => {
+    fake.moods.fadingMs = 200;
+    const feature = new AbortController();
+    const attempt = driver.run(newGesture(env.gestures, feature.signal), fake.modelButton(), async (menu) => {
+      feature.abort();
+      setTimeout(type, 100);
+      await pickSonnet(menu);
+    });
+    await expect(attempt).rejects.toThrow('was closed');
+    expect(keysSeen()).toEqual(['keydown Alt']);
+    expect(sendKey('keydown', 'KeyS')).toBe(true);
+  });
 });
 
 describe('stops', () => {
   test('after a few seconds, whatever the task is doing', async () => {
     const attempt = run(async (menu) => {
       await pause(4100);
-      await menu.pick(row(menu.root, '[data-model-id="claude-sonnet-5-6"]'));
+      await pickSonnet(menu);
     });
     await expect(attempt).rejects.toThrow('was closed');
     expect(fake.done).toEqual([]);
@@ -182,11 +255,9 @@ describe('stops', () => {
   });
 
   test('when the tab goes to the background', async () => {
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    onCleanUp(() => hidden.mockRestore());
     const attempt = run(async (menu) => {
-      document.dispatchEvent(new Event('visibilitychange'));
-      await menu.pick(row(menu.root, '[data-model-id="claude-sonnet-5-6"]'));
+      hideTab();
+      await pickSonnet(menu);
     });
     await expect(attempt).rejects.toThrow('was closed');
     expect(fake.done).toEqual([]);
@@ -194,11 +265,11 @@ describe('stops', () => {
   });
 
   test('when the feature behind it is stopped', async () => {
-    const owner = new AbortController();
-    const own = createMenuDriver({ ...env, signal: owner.signal });
-    const attempt = own.run(newGesture(env.gestures), fake.modelButton(), async (menu) => {
-      owner.abort();
-      await menu.pick(row(menu.root, '[data-model-id="claude-sonnet-5-6"]'));
+    const feature = new AbortController();
+    const gesture = newGesture(env.gestures, feature.signal);
+    const attempt = driver.run(gesture, fake.modelButton(), async (menu) => {
+      feature.abort();
+      await pickSonnet(menu);
     });
     await expect(attempt).rejects.toThrow('was closed');
     expect(fake.done).toEqual([]);
@@ -212,7 +283,7 @@ describe('the focus', () => {
     document.body.append(field);
     onCleanUp(() => field.remove());
     await run(async (menu) => {
-      await menu.pick(row(menu.root, '[data-model-id="claude-sonnet-5-6"]'));
+      await pickSonnet(menu);
       field.focus();
     });
     expect(document.activeElement).toBe(field);
@@ -220,7 +291,14 @@ describe('the focus', () => {
 
   test('is nowhere again if it was nowhere before', async () => {
     fake.editor.blur();
-    await run(() => Promise.resolve());
+    await run(nothing);
     expect(document.activeElement).toBe(document.body);
+  });
+
+  test('comes back only after the menu has faded out, because then the page moves it once more', async () => {
+    fake.moods.fadingMs = 200;
+    await run(pickSonnet);
+    await pause(500);
+    expect(document.activeElement).toBe(fake.editor);
   });
 });

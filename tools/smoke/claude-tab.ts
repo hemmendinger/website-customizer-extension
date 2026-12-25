@@ -37,7 +37,8 @@ export class ClaudeTab {
 
   /** Clicks a button of the toolbar. `next` follows without a pause. */
   async click(name: string, next: readonly Action[] = []): Promise<void> {
-    const { x, y } = await this.findButton(name);
+    const { x, y, isInReach } = await this.findButton(name);
+    assert.ok(isInReach, `The mouse can reach the button "${name}"`);
     await this.page.input([{ type: 'click', x, y }, ...next]);
   }
 
@@ -73,7 +74,7 @@ export class ClaudeTab {
   }
 }
 
-/** The menus are closed and the focus is where it was before they opened. */
-export function isBackIn(place: string, { focus, openMenus }: PageState): boolean {
-  return openMenus === 0 && focus === place;
+/** The menus are gone and the focus is where it was before they opened. */
+export function isBackIn(place: string, { focus, menus }: PageState): boolean {
+  return menus === 0 && focus === place;
 }

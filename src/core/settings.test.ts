@@ -1,32 +1,34 @@
 import { expect, test } from 'vitest';
 import { testSignal } from './fixtures/harness.ts';
 import { MemoryStorage } from './fixtures/memory-ports.ts';
-import { createSettings, type StoredFeature } from './settings.ts';
+import { createSettings } from './settings.ts';
 
 const ID = 'site/feature';
-const KEY = `feature:${ID}`;
-const UNTOUCHED = { enabled: null, options: undefined };
 
 test('a feature nobody has touched has no settings of its own', async () => {
-  expect(await createSettings(new MemoryStorage()).read(ID)).toEqual(UNTOUCHED);
+  expect(await createSettings(new MemoryStorage()).read(ID)).toEqual({ enabled: null, options: undefined });
 });
 
-test('switch and options are stored together and do not overwrite each other', async () => {
+test('remembers the switch and the options', async () => {
   const settings = createSettings(new MemoryStorage());
   await settings.changeOptions(ID, () => ({ a: 1 }));
   await settings.setEnabled(ID, false);
   expect(await settings.read(ID)).toEqual({ enabled: false, options: { a: 1 } });
 });
 
-test('changes made at the same time all count', async () => {
+test('a page that stores options does not undo a switch that is flipped at the same moment', async () => {
+  const storage = new MemoryStorage();
+  const [page, popup] = [createSettings(storage), createSettings(storage)];
+  await page.setEnabled(ID, true);
+  await Promise.all([page.changeOptions(ID, () => ({ a: 1 })), popup.setEnabled(ID, false)]);
+  expect(await page.read(ID)).toEqual({ enabled: false, options: { a: 1 } });
+});
+
+test('edits made at the same time all count', async () => {
   const settings = createSettings(new MemoryStorage());
   const addOne = (stored: unknown) => ((stored as number | undefined) ?? 0) + 1;
-  await Promise.all([
-    settings.changeOptions(ID, addOne),
-    settings.setEnabled(ID, true),
-    settings.changeOptions(ID, addOne),
-  ]);
-  expect(await settings.read(ID)).toEqual({ enabled: true, options: 2 });
+  await Promise.all([settings.changeOptions(ID, addOne), settings.changeOptions(ID, addOne)]);
+  expect(await settings.read(ID)).toMatchObject({ options: 2 });
 });
 
 test('an edit that changes nothing writes nothing', async () => {
@@ -35,34 +37,27 @@ test('an edit that changes nothing writes nothing', async () => {
   expect(storage.entries.size).toBe(0);
 });
 
-test('one change that fails does not hold up the next', async () => {
+test('one edit that fails does not hold up the next', async () => {
   const storage = new MemoryStorage();
   const settings = createSettings(storage);
   storage.isFull = true;
-  await expect(settings.setEnabled(ID, false)).rejects.toThrow('full');
+  await expect(settings.changeOptions(ID, () => 1)).rejects.toThrow('full');
   storage.isFull = false;
-  await settings.setEnabled(ID, false);
-  expect(await settings.read(ID)).toMatchObject({ enabled: false });
+  await settings.changeOptions(ID, () => 2);
+  expect(await settings.read(ID)).toMatchObject({ options: 2 });
 });
 
-test.each([
-  undefined,
-  null,
-  'text',
-  7,
-  [],
-  {},
-  { version: 2, enabled: true, options: {} },
-  { enabled: true },
-])('ignores what it cannot read: %j', async (stored) => {
-  expect(await createSettings(new MemoryStorage({ [KEY]: stored })).read(ID)).toEqual(UNTOUCHED);
+test.each([undefined, null, 'true', 1, {}])('a switch can only be on or off, not %j', async (stored) => {
+  const storage = new MemoryStorage({ [`enabled:${ID}`]: stored });
+  expect(await createSettings(storage).read(ID)).toMatchObject({ enabled: null });
 });
 
-test('reports changes from elsewhere, but only those to features', async () => {
+test('reports which feature has new settings, whoever stored them, and nothing else', async () => {
   const storage = new MemoryStorage();
-  const changes: [string, StoredFeature][] = [];
-  createSettings(storage).watch((id, next) => changes.push([id, next]), testSignal());
+  const changed: string[] = [];
+  createSettings(storage).watch((id) => changed.push(id), testSignal());
   await storage.set('something else', 1);
-  await createSettings(storage).setEnabled(ID, true);
-  expect(changes).toEqual([[ID, { enabled: true, options: undefined }]]);
+  await createSettings(storage).setEnabled('site/a', true);
+  await createSettings(storage).changeOptions('site/b', () => ({}));
+  expect(changed).toEqual(['site/a', 'site/b']);
 });
