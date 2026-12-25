@@ -1,0 +1,138 @@
+/*
+ * The toolbar takes its text colour and font from the page around it, so it follows the site's light and dark
+ * themes by itself. `!important` on the host keeps the page's own style rules from pulling it apart.
+ *
+ * It must never push the page's own controls aside. So it asks for its full width but is content with none (the
+ * grid column), and in the page's row it gives way before anything else does (the shrink factor).
+ */
+:host {
+  display: inline-grid !important;
+  grid-template-columns: minmax(0, max-content) !important;
+  flex: 0 1000000 auto !important;
+  align-items: center !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  position: static !important;
+  visibility: visible !important;
+}
+
+/*
+ * Four models and two arrows have to fit into about 350 px on claude.ai, so everything is a little smaller than
+ * the page's own controls. When there is less room, the buttons scroll sideways.
+ */
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  anchor-name: --buttons;
+  overflow-x: auto;
+  scrollbar-width: none;
+  font-size: 0.93em;
+}
+
+.section {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.section:empty {
+  display: none;
+}
+
+button {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  white-space: nowrap;
+  opacity: 0.7;
+  cursor: pointer;
+  user-select: none;
+}
+
+button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  opacity: 1;
+}
+
+button[aria-pressed='true'] {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  opacity: 1;
+}
+
+button[aria-disabled='true'] {
+  background: none;
+  opacity: 0.35;
+  cursor: default;
+}
+
+button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+  opacity: 1;
+}
+
+button:has(svg) {
+  padding: 0 5px;
+}
+
+svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/*
+ * Messages float under the toolbar, or above it when there is no room below. As a popover they are in front of
+ * the page and take part in nothing. The two system colours always contrast, whatever the page looks like.
+ */
+.bubble {
+  position-anchor: --buttons;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block;
+  inset: auto;
+  box-sizing: border-box;
+  max-width: 36ch;
+  margin: 6px 0;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: CanvasText;
+  color: Canvas;
+  font-size: 12px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+/* Only for screen readers. They notice a change of text best in an element that was there before. */
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* High-contrast mode drops backgrounds, so the pressed button needs an outline. */
+@media (forced-colors: active) {
+  button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  button[aria-disabled='true'] {
+    color: GrayText;
+  }
+}
