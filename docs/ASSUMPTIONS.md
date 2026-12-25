@@ -1,0 +1,57 @@
+# Assumptions and open points
+
+What was decided or assumed while version 0.1.0 was built without asking. Every point has a number, so an answer can be
+as short as "C1: use the other shortcut".
+
+## A. For you to decide
+
+|     | Question                                                                                                                                                                                                                                                                | Until then                                                                        |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| A1  | **Are claude.ai's terms all right for you?** Anthropic's Consumer Terms restrict using the service "through automated or non-human means". The extension clicks the site's own menu by script, once for every press of a button or shortcut, and the site could notice. | It works; whether to use it is your call. Both switches in the popup turn it off. |
+| A2  | **How should Firefox keep it installed?** Private signing through Mozilla (needs an account and an API key), Firefox Developer Edition with signature checks off, or loading it again after every start.                                                                | You load it by hand after every start of Firefox.                                 |
+| A3  | **Should it go to GitHub?** Automatic checks there make sense with the first push.                                                                                                                                                                                      | Everything is committed on this computer only.                                    |
+
+## B. Assumed about claude.ai
+
+Seen on one day, in one new and empty chat, in Chrome ([the record](research/claude-menu-live-check.md)). If one of
+these is wrong, a button does nothing and says so. The [checklist](verification-checklist.md) covers them.
+
+|     | Assumption                                                                                                                                         |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1  | Existing chats, project pages and pages with a reply being written have the same menu. So does claude.ai in Firefox.                               |
+| B2  | The site is in English. In another language the toolbar does not appear.                                                                           |
+| B3  | The page has settled 0.3 seconds after it has loaded. The toolbar appears then.                                                                    |
+| B4  | Every page with a message box should have the toolbar, except those about the account: sign-in, settings, upgrade and the like.                    |
+| B5  | A model is known by its name, and the newest is the one with the highest number. "Opus 5.6 Fast" would be a family of its own, not a newer "Opus". |
+| B6  | With animations on, the menu works the same way, only slower. A step may take up to one second.                                                    |
+
+## C. Chosen for you
+
+|     | Choice                                                                                                                      | Where to change it                            |
+| --- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| C1  | The shortcut is `Alt+Shift+↑` / `↓`. It was chosen from published lists; **nobody has pressed it on a real keyboard yet.**  | Settings page                                 |
+| C2  | "Set up models" adds one button per family in claude.ai's main list, with version numbers. Each follows the newest version. | Settings page                                 |
+| C3  | The menu flashes open for a moment while a button does its work.                                                            | [ADR 4](adr/0004-drive-the-sites-own-menu.md) |
+| C4  | What you type during that moment (0.1 to 0.2 seconds) is dropped, not typed later.                                          | [ADR 3](adr/0003-safety.md)                   |
+| C5  | After three failures in a row a feature turns itself off until the page is loaded again.                                    | `command-runner.ts`                           |
+| C6  | When there is little room, the toolbar scrolls sideways.                                                                    | `toolbar.css`                                 |
+| C7  | Settings stay in each browser. They are not synced.                                                                         | `platform/storage.ts`                         |
+
+## D. Different from the approved plan
+
+|     | Difference                                                             | Why                                                            |
+| --- | ---------------------------------------------------------------------- | -------------------------------------------------------------- |
+| D1  | No stops at the gates.                                                 | You asked to go straight through.                              |
+| D2  | The test page is written by hand instead of captured from claude.ai.   | Nothing from your account has to be in the repository.         |
+| D3  | There is a test in real browsers. The plan had left it out.            | You are not there to try every step, so something else has to. |
+| D4  | The menu is closed with a click, never with Escape.                    | Clicks were enough, and Escape can stop a running reply.       |
+| D5  | Plain `↑` / `↓` do nothing while an arrow button has the focus.        | The shortcut works there too.                                  |
+| D6  | Three more development packages: `@eslint/js`, `@types/node`, `jsdom`. | ESLint, the tools and the page tests need them.                |
+
+## E. Known and accepted
+
+|     |                                                                                                                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| E1  | `npm audit` lists four advisories in a package that WXT uses while building. Nothing of it is in the extension ([ADR 2](adr/0002-toolchain.md)). |
+| E2  | In Chrome, claude.ai tabs that were open while the extension was loaded or updated need a reload. Firefox takes care of them itself.             |
+| E3  | The shortcut does not work while the focus is inside a frame, such as an artifact.                                                               |

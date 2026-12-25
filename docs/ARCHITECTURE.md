@@ -1,0 +1,129 @@
+# Architecture
+
+One browser extension, one TypeScript codebase, two builds: Chrome and Firefox. It is made to hold
+customizations for several websites. claude.ai is the first.
+
+What matters, in this order:
+
+1. **Safety.** It acts on a page only because you clicked or pressed a key, and only on the controls it is for.
+2. **Resilience.** Websites change without notice. A feature then stops and says why; it does not guess.
+3. **Room to grow.** A new feature or website gets its own folder and one line in a list.
+4. **Tests that mean something.** Page knowledge sits in one place, logic is pure.
+5. **Little ceremony.** One person maintains this.
+
+## The parts
+
+```text
+src/
+  entrypoints/        what the browser loads. They plug the parts together and do nothing else
+    claude.content/     runs on claude.ai
+    popup/              status and an on/off switch for each feature
+    options/            the settings page
+  core/               knows no website
+    feature.ts site.ts  what a feature and a website are
+    runtime.ts          starts and stops features, keeps failures apart
+    settings.ts         what is stored, one entry per feature
+    health.ts status.ts how a feature is doing, and how the popup asks
+    ports.ts            the few things we need from the browser, as interfaces
+    dom/                watching a page, seeing key presses first, shortcuts, timing
+    page-actions/       the only code that acts on a page
+    toolbar/            our own row of buttons inside a page
+  platform/           implements the ports with the real browser API
+  sites/claude/
+    info.ts             name, addresses and features. For everyone
+    site.ts             the same with its code. For the content script
+    adapter/            everything we know about claude.ai's markup
+    domain/             pure logic: model names, versions, effort levels
+    features/<name>/    settings.ts (its options) and feature.ts (what it does)
+    options/            claude.ai's part of the settings page
+    fixtures/           a stand-in for claude.ai, for tests
+  ui/                 helpers for the popup and the settings page
+tools/                check, guards, smoke test, release
+```
+
+## Who may import whom
+
+| Folder                                | May use                                    | Never                                    |
+| ------------------------------------- | ------------------------------------------ | ---------------------------------------- |
+| `core`                                | itself                                     | websites, `platform`, WXT                |
+| `platform`                            | `core/ports.ts`, WXT                       | websites, page code                      |
+| `sites/*/domain`                      | its own folder                             | everything else, the DOM included        |
+| `sites/*/adapter`                     | `core`, its `domain`                       | features, settings page, the actuator    |
+| `sites/*/features`                    | `core`, its `domain`, `adapter/page.ts`    | the rest of the adapter, the menu driver |
+| `sites/*/options`, `popup`, `options` | `ui`, `core`, each feature's `settings.ts` | page code                                |
+| `entrypoints`                         | everything they plug together              | –                                        |
+
+Lint enforces this ([eslint.config.mjs](../eslint.config.mjs)), rules cannot be switched off inside a file,
+and a test proves that each rule fires.
+
+## What happens when you click a model button
+
+1. The **input hub** ([input-hub.ts](../src/core/dom/input-hub.ts)) sees the click before the page does and
+   offers it to the toolbar.
+2. The **toolbar** ([toolbar.ts](../src/core/toolbar/toolbar.ts)) keeps it from the page and trades it for a
+   **gesture**: proof that you, not a script, did something just now.
+3. The **feature** ([feature.ts](../src/sites/claude/features/model-buttons/feature.ts)) hands the gesture to a
+   command of the page model.
+4. The **adapter** ([model-menu.ts](../src/sites/claude/adapter/model-menu.ts)) waits for its turn and asks the
+   menu driver for a session.
+5. The **menu driver** ([menu-driver.ts](../src/core/page-actions/menu-driver.ts)) cashes in the gesture, holds
+   back typing, and clicks the site's menu open. The adapter finds the row; the driver checks it once more and
+   clicks it. Then it makes sure the menu is closed and puts the focus back.
+6. The adapter waits until the site's own model button shows the new model. If it does not, the command has
+   failed and the toolbar says so.
+7. The change of that label reaches the features, and they redraw their buttons.
+
+The keyboard shortcut takes the same way from step 3 on.
+
+## The life of a feature
+
+The [runtime](../src/core/runtime.ts) runs a feature while three things are true: the address is one the site
+is meant for, the feature is turned on, and it has not failed. It gives the feature an `AbortSignal`. When one
+of the three changes, or the feature's options do, the signal aborts. **There is no other clean-up hook:**
+everything a feature sets up must end with that signal.
+
+A feature reports `ok`, `idle` (nothing to do here) or `off` (with a reason). The popup shows it.
+
+## How to …
+
+**Add a feature to claude.ai**
+
+1. Make `sites/claude/features/<name>/settings.ts` with its `FeatureInfo`: id, title, description, options.
+2. Make `feature.ts` next to it with `defineFeature(info, start)`. If it needs something new from the page, add
+   that to `adapter/`, not to the feature.
+3. Add the info to `info.ts` and the feature to `site.ts`, in the same order. A test compares the two.
+4. If it has options, add a part to `sites/claude/options/section.ts`.
+
+**Add a website**
+
+1. Make `sites/<site>/` like `sites/claude/`: at least `info.ts`, `site.ts` and an adapter that opens the page.
+2. Make `entrypoints/<site>.content/index.ts` like the one for claude.ai.
+3. Add its info to `sites/index.ts`, and its settings section, if any, to `entrypoints/options/main.ts`.
+4. Run `npm run guards -- --update` and look at the new address in the manifest snapshots.
+
+**Repair it after claude.ai has changed**
+
+1. The popup says what failed. Look at the page by hand and update
+   [the record of the last live check](research/claude-menu-live-check.md).
+2. Change the [stand-in page](../src/sites/claude/fixtures/fake-claude.ts) to behave like the real one. The
+   tests now fail where the extension does.
+3. Fix [locators.ts](../src/sites/claude/adapter/locators.ts). Most changes should end there.
+
+## Checks
+
+| Command           | What it does                                                                                                                                 |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`   | Everything below except the smoke test. The bar for every commit.                                                                            |
+| `npm test`        | Unit tests. Page code runs in jsdom against the stand-in page.                                                                               |
+| `npm run guards`  | Compares the finished builds with the approved list of page actions, network calls and permissions.                                          |
+| `npm run smoke`   | Runs both builds in the installed Chrome and Firefox against the stand-in page, with real mouse and key events. It never contacts claude.ai. |
+| `npm run release` | Shows what would change in `release/`; `-- --yes` writes it.                                                                                 |
+
+What no automatic check can tell is in the [checklist for the live site](verification-checklist.md).
+
+## Why it is like this
+
+The reasons are in the decision records: [parts and contracts](adr/0001-parts-and-contracts.md) ·
+[toolchain](adr/0002-toolchain.md) · [safety](adr/0003-safety.md) ·
+[driving the site's own menu](adr/0004-drive-the-sites-own-menu.md) · [shortcuts](adr/0005-shortcuts.md).
+What was assumed along the way is in [ASSUMPTIONS.md](ASSUMPTIONS.md).
