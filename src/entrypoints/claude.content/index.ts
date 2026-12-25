@@ -19,7 +19,7 @@ export default defineContentScript({
   main(context) {
     const { signal } = context;
     const site = runSite(claudeSite, {
-      address: pageAddress(context),
+      address: pageAddress(),
       settings: createSettings(browserStorage),
       input: createInputHub(signal),
       // Turns false once the extension has been reloaded. Asking also shuts this instance down.

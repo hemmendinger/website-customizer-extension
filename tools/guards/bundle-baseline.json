@@ -16,7 +16,7 @@
     },
     ".dispatchEvent(": {
       "count": 3,
-      "why": "WXT's own events, never input events: two report a new address to our listeners, one tells an older copy of this script to stop."
+      "why": "WXT's own events, never input events. Two belong to its watcher for the address, which we do not use; one tells an older copy of this script to stop."
     },
     ".focus(": {
       "count": 1,

@@ -19,6 +19,8 @@ export interface Site extends AsyncDisposable {
   readonly refused: ReadonlySet<string>;
 }
 
+/** An account page, where the toolbar does not belong. */
+export const PAGE_THAT_NEVER_COMES = '/settings/slow';
 const PAGE = '/tools/smoke/page/index.html';
 const FILES = [
   PAGE,
@@ -38,6 +40,8 @@ const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'";
 export async function openSite(folder: string): Promise<Site> {
   const refused = new Set<string>();
   const server = createHttpsServer(await createCertificate(folder), (request, response) => {
+    // The browser goes on waiting until somebody stops it.
+    if (request.url === PAGE_THAT_NEVER_COMES) return;
     // Any address on claude.ai shows the same page, as on the real one.
     const file = FILES.find((name) => name === request.url) ?? PAGE;
     const source = readFileSync(join(ROOT, file), 'utf8');

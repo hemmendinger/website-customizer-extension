@@ -14,6 +14,7 @@ export interface StoragePort {
 /** The page's address. Sites such as claude.ai change it without loading a new document. */
 export interface AddressPort {
   readonly current: URL;
+  /** Reports every change. It may also report the same address again. */
   watch(listener: (address: URL) => void, signal: AbortSignal): void;
 }
 

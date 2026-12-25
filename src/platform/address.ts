@@ -1,19 +1,18 @@
-import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import type { AddressPort } from '../core/ports.ts';
 
-/** The address of the page a content script runs in, kept up to date by WXT. */
-export function pageAddress(context: ContentScriptContext): AddressPort {
-  let current = new URL(location.href);
+/**
+ * The address of the page a content script runs in.
+ *
+ * WXT has an event for this too, but that one comes as soon as the page starts to load another address. It would
+ * be wrong when the user stops the loading, or comes back to this page with the Back button.
+ */
+export function pageAddress(): AddressPort {
   return {
     get current() {
-      return current;
+      return new URL(location.href);
     },
     watch(listener, signal) {
-      context.addEventListener(window, 'wxt:locationchange', ({ newUrl }) => {
-        if (signal.aborted) return;
-        current = newUrl;
-        listener(newUrl);
-      });
+      navigation.addEventListener('currententrychange', () => listener(new URL(location.href)), { signal });
     },
   };
 }

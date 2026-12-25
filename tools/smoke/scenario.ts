@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { type ClaudeTab, isBackIn } from './claude-tab.ts';
 import { type Action, chord, type Driver, KEYS, type Page, tap, type, until } from './driver.ts';
+import type { PageState } from './page/main.ts';
+import { PAGE_THAT_NEVER_COMES } from './site.ts';
 
 /**
  * What a user does, written once for all browsers. Every step starts with a freshly loaded page, so a step that
@@ -195,6 +197,27 @@ export const STEPS: readonly Step[] = [
     await claude.page.evaluate('fake.removeMessageBox()');
     await claude.until('the toolbar is gone', (state) => state.toolbars === 0);
   }),
+  step('knows where it is, also when the page begins to load another and then stays', async ({ claude }) => {
+    const { page } = claude;
+    const isThere = ({ toolbars }: PageState) => toolbars === 1;
+    await page.evaluate("history.pushState(null, '', '/settings/profile')");
+    await claude.until('the toolbar is gone', ({ toolbars }) => toolbars === 0);
+    await page.evaluate('history.back()');
+    await claude.until('the toolbar is back', isThere);
+    // Follows a link and presses "Stop". The page does both, because Chrome gives no answers in between.
+    await page.evaluate(`void setTimeout(() => {
+      location.href = '${PAGE_THAT_NEVER_COMES}';
+      setTimeout(stop, 100);
+    })`);
+    await wait(200);
+    await claude.until('the toolbar is still there', isThere);
+    // Follows a link and presses "Back". The browser may have kept the old page as it was.
+    await page.evaluate("void setTimeout(() => (location.href = '/upgrade'))");
+    await untilLoaded(page, '/upgrade');
+    await page.evaluate('void setTimeout(() => history.back())');
+    await untilLoaded(page, '/new');
+    await claude.until('the toolbar is there again', isThere);
+  }),
   step('tells the popup how it is doing', async ({ claude, driver, extensionAddress }) => {
     await using popup = await openPopup(driver, extensionAddress);
     await untilPopupSays(popup, 'Working', 'Working');
@@ -248,6 +271,15 @@ export const STEPS: readonly Step[] = [
 
 function names(buttons: readonly { readonly name: string }[]): string[] {
   return buttons.map(({ name }) => name);
+}
+
+/** While the browser is between two pages, it does not answer. */
+async function untilLoaded(page: Page, path: string): Promise<void> {
+  await until(
+    `${path} has loaded`,
+    () => page.evaluate("location.pathname + ' ' + document.readyState").catch(() => 'no answer'),
+    (answer) => answer === `${path} complete`,
+  );
 }
 
 /** Opens the popup in a tab of its own, behind claude.ai. The remote controls cannot open the real one. */
