@@ -1,0 +1,72 @@
+body {
+  width: 20rem;
+  padding: 1rem;
+  font-size: 0.875rem;
+}
+
+main,
+section {
+  display: grid;
+  gap: 0.75rem;
+}
+
+main {
+  gap: 1rem;
+}
+
+h1 {
+  font-size: 1rem;
+}
+
+.feature label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.note {
+  font-size: 0.8125rem;
+}
+
+[role='switch'] {
+  appearance: none;
+  flex: none;
+  width: 2.25rem;
+  height: 1.25rem;
+  margin: 0;
+  padding: 0.125rem;
+  border: 1px solid var(--control-line);
+  border-radius: 1rem;
+}
+
+[role='switch']::before {
+  content: '';
+  display: block;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--control-line);
+}
+
+[role='switch']:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+[role='switch']:checked::before {
+  margin-inline-start: auto;
+  background: var(--on-accent);
+}
+
+/* High contrast mode replaces the colours that tell on from off, so it gets a plain checkbox. */
+@media (forced-colors: active) {
+  [role='switch'] {
+    appearance: auto;
+    width: 1.25rem;
+  }
+
+  [role='switch']::before {
+    content: none;
+  }
+}

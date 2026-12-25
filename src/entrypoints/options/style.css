@@ -1,0 +1,87 @@
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1rem 4rem;
+}
+
+h1 {
+  font-size: 1.5rem;
+}
+
+h2 {
+  margin-top: 2rem;
+  font-size: 1.25rem;
+}
+
+h3 {
+  margin-top: 1.5rem;
+  font-size: 1rem;
+}
+
+.rows {
+  margin: 1rem 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+/* Rows, and the controls in them, wrap when the window is narrow or the zoom is high. */
+.rows li,
+.row-buttons,
+.adder,
+.start-over {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rows li {
+  justify-content: space-between;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.row-text {
+  display: grid;
+}
+
+.adder,
+.start-over {
+  margin: 1rem 0;
+}
+
+select {
+  max-width: 100%;
+}
+
+fieldset {
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+p + p {
+  margin-top: 0.75rem;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  padding: 0.25rem 0;
+}
+
+.choice input {
+  margin: 0;
+}
+
+/* Lines the note up with the text of its choice. */
+fieldset .note {
+  padding-inline-start: 1.375rem;
+}
