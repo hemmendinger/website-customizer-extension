@@ -106,6 +106,9 @@ the main list, so that list had only one family at that moment. Not known is why
 
 The first two work since version 0.2.0. In the third case the toolbar now says which models it has found.
 
+**2026-12-25, Firefox 162, the same with version 0.2.0.** The four model buttons work. So the other models can be
+chosen there. What was different when version 0.1.0 read the menu is still not known.
+
 **2026-12-25, Chrome 159, a new empty chat, looked at only.** Do claude.ai's rules for buttons get at ours? To find
 out, a copy of the toolbar was put behind the model button and taken away again before the page was drawn.
 
