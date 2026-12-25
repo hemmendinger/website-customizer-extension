@@ -21,8 +21,8 @@ export function createModelButtonsPart(
   const editList = (edit: (list: Choices) => Choices) => {
     options.change((now) => (now.buttons === null ? now : { ...now, buttons: edit(now.buttons) }));
   };
-  const list = createList(editList);
   const adder = createAdder((choice) => editList((buttons) => addChoice(buttons, choice)));
+  const list = createList(editList, adder.select);
   const versions = createElement('input', {
     type: 'checkbox',
     onchange: () => {
@@ -33,6 +33,8 @@ export function createModelButtonsPart(
 
   const beforeSetup = createElement('p', {
     textContent: 'Open claude.ai and click “Set up models” beside the model menu, then come back here.',
+    // Lets a script, but not the Tab key, move the focus here.
+    tabIndex: -1,
   });
   const afterSetup = createElement(
     'div',
@@ -44,11 +46,14 @@ export function createModelButtonsPart(
   );
 
   options.stored.subscribe(({ known, buttons, showVersions }) => {
+    // Asked first, because what is hidden or removed below loses the focus.
+    const hadFocus = afterSetup.contains(document.activeElement);
     beforeSetup.hidden = buttons !== null;
     afterSetup.hidden = buttons === null;
     list.show(buttons ?? [], known);
     adder.show(choicesToAdd(buttons ?? [], known));
     versions.checked = showVersions;
+    if (hadFocus && buttons === null) beforeSetup.focus();
   }, signal);
 
   return createElement(
@@ -61,8 +66,11 @@ export function createModelButtonsPart(
   );
 }
 
-/** The buttons in order. A row is made once and then only moved, so that the focus stays on it. */
-function createList(editList: (edit: (list: Choices) => Choices) => void) {
+/**
+ * The buttons in order. A row is made once and then only moved, so that the focus stays on it. When the row with
+ * the focus is removed, the focus goes to the row in its place, or to `focusWhenEmpty` when none is left.
+ */
+function createList(editList: (edit: (list: Choices) => Choices) => void, focusWhenEmpty: HTMLElement) {
   const rows = createElement('ol', { className: 'rows' });
   const empty = createElement('p', {
     textContent: 'The list is empty, so claude.ai shows no model buttons.',
@@ -80,6 +88,9 @@ function createList(editList: (edit: (list: Choices) => Choices) => void) {
       );
       const ordered = [...next.values()];
       ordered.forEach((row, i) => row.update({ known, isFirst: i === 0, isLast: i === ordered.length - 1 }));
+      const focusedAt = [...shown.values()].findIndex(({ element }) =>
+        element.contains(document.activeElement),
+      );
       arrangeChildren(
         rows,
         ordered.map(({ element }) => element),
@@ -87,6 +98,10 @@ function createList(editList: (edit: (list: Choices) => Choices) => void) {
       shown = next;
       rows.hidden = list.length === 0;
       empty.hidden = list.length > 0;
+      if (focusedAt !== -1 && !rows.contains(document.activeElement)) {
+        const row = ordered[focusedAt] ?? ordered.at(-1);
+        (row?.remove ?? focusWhenEmpty).focus();
+      }
     },
   };
 }
@@ -104,11 +119,13 @@ function createRow(choice: ButtonChoice, editList: (edit: (list: Choices) => Cho
   const up = createButton('Move up', () => editList((list) => moveChoice(list, key, -1)));
   const down = createButton('Move down', () => editList((list) => moveChoice(list, key, 1)));
   const remove = createButton('Remove', () => editList((list) => removeChoice(list, key)));
-  up.ariaLabel = `Move ${name} up`;
-  down.ariaLabel = `Move ${name} down`;
+  // Voice control finds a button by the words on it, so its name has to contain them.
+  up.ariaLabel = `Move up: ${name}`;
+  down.ariaLabel = `Move down: ${name}`;
   remove.ariaLabel = `Remove ${name}`;
 
   return {
+    remove,
     element: createElement(
       'li',
       {},
@@ -138,6 +155,7 @@ function createAdder(add: (choice: ButtonChoice) => void) {
   });
 
   return {
+    select,
     element: createElement(
       'div',
       { className: 'adder' },

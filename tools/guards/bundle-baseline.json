@@ -1,5 +1,9 @@
 {
   "chunks/options-[hash].js": {
+    ".focus(": {
+      "count": 2,
+      "why": "On our own settings page, never on a website: when a row or the whole list goes away, the focus moves to what takes its place."
+    },
     ".value =": {
       "count": 1,
       "why": "The settings page fills in its own form fields. Lint allows that in our own pages only."

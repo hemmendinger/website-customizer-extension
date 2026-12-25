@@ -2,8 +2,8 @@ import type { FeatureInfo } from '../../../../core/feature.ts';
 import { asOneOf, asRecord } from '../../../../core/parse.ts';
 
 /**
- * The key pairs on offer, the default first. The first two are the ones that no published list claims while
- * a web page has the focus; `docs/research/key-check-published-shortcuts.md` has the evidence.
+ * The key pairs on offer, the default first. No browser or desktop is known to claim any of them while a web
+ * page has the focus; `docs/research/key-check-published-shortcuts.md` has the evidence.
  */
 export const EFFORT_SHORTCUTS = ['alt-shift-arrows', 'alt-arrows', 'alt-page-keys', 'none'] as const;
 export type EffortShortcut = (typeof EFFORT_SHORTCUTS)[number];

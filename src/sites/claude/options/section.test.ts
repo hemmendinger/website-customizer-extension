@@ -30,8 +30,14 @@ async function open(options: ModelButtonsOptions | null) {
   if (options !== null) await settings.changeOptions(modelButtonsInfo.id, () => options);
   const section = await createClaudeSection(settings, page.signal);
   document.body.replaceChildren(section);
+  const explanation = [...section.querySelectorAll('p')].find((p) =>
+    p.textContent.includes('click “Set up models”'),
+  );
+  if (explanation === undefined) throw new Error('No explanation');
+  const names = () => [...section.querySelectorAll('li strong')].map(({ textContent }) => textContent);
   return {
     section,
+    explanation,
     storage,
     settings,
     modelButtons: async () =>
@@ -42,7 +48,12 @@ async function open(options: ModelButtonsOptions | null) {
         row.querySelector('strong')?.textContent,
         row.querySelector('.note')?.textContent,
       ]),
-    names: () => [...section.querySelectorAll('li strong')].map(({ textContent }) => textContent),
+    names,
+    remove: async (name: string) => {
+      const others = names().filter((each) => each !== name);
+      findButton(section, `Remove ${name}`).click();
+      await vi.waitFor(() => expect(names()).toEqual(others));
+    },
     offers: () => [...findSelect(section, 'Add a button for').options].map(({ text }) => text),
   };
 }
@@ -52,11 +63,7 @@ function isVisible(element: Element): boolean {
 }
 
 test('explains the first step until the buttons have been set up on claude.ai', async () => {
-  const { section, settings } = await open(null);
-  const explanation = [...section.querySelectorAll('p')].find((p) =>
-    p.textContent.includes('“Set up models”'),
-  );
-  if (explanation === undefined) throw new Error('No explanation');
+  const { section, explanation, settings } = await open(null);
   expect(isVisible(explanation)).toBe(true);
   expect(isVisible(findButton(section, 'Add'))).toBe(false);
 
@@ -76,7 +83,7 @@ test('lists the buttons with what each one does', async () => {
 
 test('moves a button, stores the new order and keeps the focus on it', async () => {
   const { section, names, modelButtons } = await open(setUp);
-  const down = findButton(section, 'Move Opus down');
+  const down = findButton(section, 'Move down: Opus');
   down.focus();
   down.click();
   await vi.waitFor(() => expect(names()).toEqual(['Haiku', 'Opus', 'Opus 5.5']));
@@ -93,7 +100,7 @@ test('moves a button, stores the new order and keeps the focus on it', async () 
   expect(down.ariaDisabled).toBe('true');
   expect(document.activeElement).toBe(down);
 
-  const up = findButton(section, 'Move Opus up');
+  const up = findButton(section, 'Move up: Opus');
   up.focus();
   up.click();
   await vi.waitFor(() => expect(names()).toEqual(['Haiku', 'Opus', 'Opus 5.5']));
@@ -102,7 +109,7 @@ test('moves a button, stores the new order and keeps the focus on it', async () 
 
 test('counts every one of several quick clicks', async () => {
   const { section, names } = await open(setUp);
-  const up = findButton(section, 'Move Opus 5.5 up');
+  const up = findButton(section, 'Move up: Opus 5.5');
   up.click();
   up.click();
   findButton(section, 'Remove Haiku').click();
@@ -116,6 +123,37 @@ test('removes buttons, down to an empty list', async () => {
   expect((await modelButtons()).buttons).toEqual([]);
   expect(isVisible(findButton(section, 'Add'))).toBe(true);
   expect(offers()).toHaveLength(5);
+});
+
+test('moves the focus from a removed button to the one in its place, and at last to the list of models', async () => {
+  const { section, names, settings, remove } = await open(setUp);
+  findButton(section, 'Remove Haiku').focus();
+  await remove('Haiku');
+  expect(document.activeElement).toBe(findButton(section, 'Remove Opus 5.5'));
+  await remove('Opus 5.5');
+  expect(document.activeElement).toBe(findButton(section, 'Remove Opus'));
+
+  // It does not matter which button of the row had the focus, nor who removed the row.
+  findButton(section, 'Move up: Opus').focus();
+  await settings.changeOptions(modelButtonsInfo.id, () => ({ ...setUp, buttons: [] }));
+  await vi.waitFor(() => expect(names()).toEqual([]));
+  expect(document.activeElement).toBe(findSelect(section, 'Add a button for'));
+});
+
+test('leaves the focus where it is when something else goes away', async () => {
+  const { section, explanation, settings, remove } = await open(setUp);
+  const otherRow = findButton(section, 'Remove Opus 5.5');
+  otherRow.focus();
+  await remove('Opus');
+  expect(document.activeElement).toBe(otherRow);
+
+  const otherPart = findInput(section, 'No shortcut');
+  otherPart.focus();
+  await remove('Haiku');
+  expect(document.activeElement).toBe(otherPart);
+  await settings.changeOptions(modelButtonsInfo.id, () => ({ ...setUp, buttons: null }));
+  await vi.waitFor(() => expect(isVisible(explanation)).toBe(true));
+  expect(document.activeElement).toBe(otherPart);
 });
 
 test('adds what is picked and offers only what is not in the list', async () => {
@@ -142,17 +180,38 @@ test('stores whether version numbers are shown', async () => {
 });
 
 test('starts over without touching the other choices', async () => {
-  const { section, modelButtons } = await open({ ...setUp, showVersions: false });
-  findButton(section, 'Start over').click();
+  const { section, explanation, modelButtons } = await open({ ...setUp, showVersions: false });
+  const startOver = findButton(section, 'Start over');
+  startOver.focus();
+  startOver.click();
   await vi.waitFor(async () =>
     expect(await modelButtons()).toEqual({ known: [], buttons: null, showVersions: false }),
   );
-  expect(isVisible(findButton(section, 'Start over'))).toBe(false);
+  expect(isVisible(startOver)).toBe(false);
+  expect(document.activeElement).toBe(explanation);
+  // Only a script gets there; the Tab key passes it by.
+  expect(explanation.getAttribute('tabindex')).toBe('-1');
+});
+
+test('moves the focus to the explanation when the list is cleared elsewhere', async () => {
+  const { section, explanation, settings } = await open(setUp);
+  findButton(section, 'Remove Haiku').focus();
+  await settings.changeOptions(modelButtonsInfo.id, () => ({ ...setUp, known: [], buttons: null }));
+  await vi.waitFor(() => expect(document.activeElement).toBe(explanation));
+});
+
+test('starts the name of every button with the words on it, for voice control', async () => {
+  const { section } = await open(setUp);
+  const buttons = [...section.querySelectorAll('button')];
+  expect(buttons.map((button) => button.textContent)).toContain('Move up');
+  for (const { ariaLabel, textContent } of buttons) {
+    expect(ariaLabel ?? textContent).toMatch(new RegExp(`^${textContent}`));
+  }
 });
 
 test('shows changes made elsewhere and keeps the focus and the unfinished pick', async () => {
   const { section, settings, rows, modelButtons } = await open(setUp);
-  const down = findButton(section, 'Move Haiku down');
+  const down = findButton(section, 'Move down: Haiku');
   down.focus();
   const select = findSelect(section, 'Add a button for');
   select.value = 'exact:Haiku 5.5';
@@ -182,10 +241,17 @@ test('stores the shortcut for the effort arrows', async () => {
   await vi.waitFor(() => expect(findInput(section, 'No shortcut').checked).toBe(true));
 });
 
-test('ties the warning about Chrome’s menu to the shortcut it is about', async () => {
+test('ties the warning about Chrome’s menu to the shortcuts it is about', async () => {
   const { section } = await open(null);
-  const id = findInput(section, 'Alt + ↑ / ↓').getAttribute('aria-describedby');
-  expect(section.querySelector(`#${id ?? 'missing'}`)?.textContent).toMatch(/^Chrome on Windows/);
+  const warned = [...section.querySelectorAll('input[type="radio"]')].filter((radio) =>
+    section
+      .querySelector(`#${radio.getAttribute('aria-describedby') ?? 'missing'}`)
+      ?.textContent.startsWith('Chrome on Windows'),
+  );
+  expect(warned).toEqual([
+    findInput(section, 'Alt + ↑ / ↓'),
+    findInput(section, 'Alt + Page Up / Page Down'),
+  ]);
 });
 
 test('says so when a change cannot be saved, and shows what is really stored', async () => {

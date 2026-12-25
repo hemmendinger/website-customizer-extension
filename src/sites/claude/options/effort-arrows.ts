@@ -7,13 +7,12 @@ import {
   effortStepperInfo,
 } from '../features/effort-stepper/settings.ts';
 
+const ALT_NOTE = 'Chrome on Windows may move the focus to its menu button when you let go of Alt.';
+
 const SHORTCUT_TEXTS: Readonly<Record<EffortShortcut, { readonly label: string; readonly note?: string }>> = {
   'alt-shift-arrows': { label: 'Alt + Shift + ↑ / ↓' },
-  'alt-arrows': {
-    label: 'Alt + ↑ / ↓',
-    note: 'Chrome on Windows may move the focus to its menu button when you let go of Alt.',
-  },
-  'alt-page-keys': { label: 'Alt + Page Up / Page Down' },
+  'alt-arrows': { label: 'Alt + ↑ / ↓', note: ALT_NOTE },
+  'alt-page-keys': { label: 'Alt + Page Up / Page Down', note: ALT_NOTE },
   none: { label: 'No shortcut' },
 };
 
